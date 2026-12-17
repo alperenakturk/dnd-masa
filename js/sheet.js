@@ -449,7 +449,7 @@
   });
 
   // ================= SİHİRBAZ =================
-  let W = null, step = 0, isNew = false, eqEdited = false;
+  let W = null, W0 = '', step = 0, isNew = false, eqEdited = false;
   const STEPS = [['basics', 'Sınıf'], ['species', 'Tür'], ['bg', 'Geçmiş'], ['abil', 'Yetenekler'], ['skills', 'Beceriler'], ['spells', 'Büyüler'], ['gear', 'Ekipman'], ['look', 'Görünüş']];
   const ARRAY = [15, 14, 13, 12, 10, 8];
 
@@ -466,7 +466,7 @@
     eqEdited = !isNew;
     step = startAt ? STEPS.findIndex(s => s[0] === startAt) : 0;
     $('#wizard').hidden = false; document.body.classList.add('wiz-open');
-    drawWizard();
+    drawWizard(); W0 = JSON.stringify(W);
   };
   function closeWizard() { $('#wizard').hidden = true; document.body.classList.remove('wiz-open'); W = null; }
   function applyClassDefaults() {
@@ -678,7 +678,7 @@
     const steps = stepsFor();
     switch (a) {
       case 'close':
-        if (await App.confirm('Kapat?', isNew ? 'Karakter kaydedilmeden kapanacak.' : 'Kaydedilmemiş değişiklikler kaybolur.', 'Kapat')) closeWizard();
+        if ((!isNew && JSON.stringify(W) === W0) || await App.confirm('Kapat?', isNew ? 'Karakter kaydedilmeden kapanacak.' : 'Kaydedilmemiş değişiklikler kaybolur.', 'Kapat')) closeWizard();
         return;
       case 'go': step = +b.dataset.i; break;
       case 'prev': step = Math.max(0, step - 1); break;
