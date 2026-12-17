@@ -45,7 +45,7 @@
     const ws = worldSize(), g = G();
     let z = Math.min(vp.clientWidth / ws.w, vp.clientHeight / ws.h) * 0.95;
     const minZ = 34 / g.size;
-    if (!whole && z < minZ) {
+    if (!whole && z < minZ && !App.isGM()) {
       z = Math.min(2, minZ);
       const mine = Object.values(S.toks).find(t => App.canMoveTok(t) && t.kind === 'pc') || Object.values(S.toks)[0];
       const cx = mine ? g.ox + (mine.x + (mine.size || 1) / 2) * g.size : ws.w / 2, cy = mine ? g.oy + (mine.y + (mine.size || 1) / 2) * g.size : ws.h / 2;

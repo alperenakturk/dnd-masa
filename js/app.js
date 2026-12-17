@@ -398,6 +398,7 @@
         <button class="btn danger" data-act="reset">Masayı sıfırla…</button>
       </section>
       <p class="muted small">Bağlantı: ${esc(Net.BROKERS[S.broker].n)} (ücretsiz, herkese açık sunucu). Çalışmazsa: <button class="linkbtn" data-act="switchbroker">diğer sunucuya geç</button> (yeni link oluşur).</p>
+      ${App.footer()}
     </div>`;
     App.drawQR($('#qr'), link);
   }
@@ -579,7 +580,7 @@
         if (!await App.confirm('Diğer sunucuya geç?', 'Masa ikinci ücretsiz sunucuya taşınır ve yeni bir link oluşur. Oyunculara yeni linki göndermen gerekir.', 'Geç')) break;
         S.broker = (S.broker + 1) % Net.BROKERS.length;
         localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(S.me));
-        location.hash = S.room + (S.broker ? '~' + S.broker : ''); location.reload(); break;
+        location.hash = S.room + (S.broker ? '~' + S.broker : ''); break;
       }
       case 'whoami': {
         if (!await App.confirm('Masadan çık?', 'Bu cihazdaki adın ve rolün unutulur; yeniden giriş ekranı açılır. Karakterin silinmez.', 'Çık')) break;
@@ -699,7 +700,7 @@
     if (f.dataset.gate === 'joinform') {
       const code = (f.code.value || '').trim().toLowerCase().replace(/^.*#/, '');
       if (!/^[a-z0-9-]{3,40}(~\d)?$/.test(code)) { App.toast('Masa kodu geçersiz.', 'err'); return; }
-      location.hash = code; location.reload(); return;
+      if (location.hash.slice(1) === code) location.reload(); else location.hash = code; return;
     }
     if (f.dataset.gate === 'join') {
       const role = e.submitter && e.submitter.value === 'gm' ? 'gm' : 'player';
@@ -724,7 +725,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-gate="new"]'); if (!b) return;
     const r = randomRoom(); sessionStorage.setItem('dm.newgm', r);
-    location.hash = r; location.reload();
+    location.hash = r;
   });
 
   function enter(me) {
@@ -739,7 +740,7 @@
   }
 
   App.logo = () => `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><polygon points="24,3 43,14 43,34 24,45 5,34 5,14" fill="none" stroke="currentColor" stroke-width="2.5"/><polygon points="24,12 35,31 13,31" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 3 L24 12 M43 14 L35 31 M5 14 L13 31 M24 45 L13 31 M24 45 L35 31" stroke="currentColor" stroke-width="1.5"/><text x="24" y="28" text-anchor="middle" font-size="9" font-family="Alegreya, serif" font-weight="700" fill="currentColor">20</text></svg>`;
-  App.footer = () => `<p class="attrib">Kurallar: <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">System Reference Document 5.2</a> (Wizards of the Coast), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> lisansıyla. Açıklamalar kısaltılıp Türkçeleştirildi.</p>`;
+  App.footer = () => `<p class="attrib">This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; resmî bir Wizards of the Coast ürünü değildir.</p>`;
 
   addEventListener('hashchange', () => location.reload());
   addEventListener('DOMContentLoaded', boot);
