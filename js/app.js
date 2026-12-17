@@ -132,7 +132,7 @@
       case 'c': if (!data) { if (S.chars[seg[1]]) { delete S.chars[seg[1]]; changed(); } } else if (accept(S.chars[seg[1]], data)) { S.chars[seg[1]] = data; changed(); } break;
       case 'init': if (data && accept(S.init, data)) { S.init = data; changed(); } break;
       case 'log': if (data && Array.isArray(data.list)) { mergeLog(data.list); changed('log'); } break;
-      case 'p': if (data) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); } break;
+      case 'p': if (data) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); if (S.me && seg[1] === S.me.pid && !data.on && Net.status === 'online') setTimeout(announce, 300); } break;
       case 'i': onImgPart(seg[1], seg[2], data); if (seg[2] === 'm') S.seen['i/' + seg[1]] = data ? 1 : -1; break;
       case 'e':
         if (!data) break;
@@ -297,7 +297,7 @@
     const cur = I.list[I.turn] && I.list[I.turn].id;
     if (ix >= 0) I.list[ix] = Object.assign(I.list[ix], entry); else I.list.push(Object.assign({ id: uid('e') }, entry));
     sortInit(I.list);
-    if (cur) I.turn = Math.max(0, I.list.findIndex(e => e.id === cur));
+    I.turn = cur && I.started ? Math.max(0, I.list.findIndex(e => e.id === cur)) : 0;
     App.setInit(I);
   };
   App.rollInitFor = function (c, silent) {
@@ -546,7 +546,7 @@
       case 'myinit': { const c = S.chars[b.dataset.id]; if (c) App.rollInitFor(c); break; }
       case 'initnext': case 'initprev': {
         const I = deep(S.init); if (!I.list.length) break;
-        I.turn += a === 'initnext' ? 1 : -1;
+        I.started = true; I.turn += a === 'initnext' ? 1 : -1;
         if (I.turn >= I.list.length) { I.turn = 0; I.round++; }
         if (I.turn < 0) { I.turn = I.list.length - 1; I.round = Math.max(1, I.round - 1); }
         App.setInit(I); break;

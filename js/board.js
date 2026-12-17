@@ -6,7 +6,7 @@
   const B = App.Board = {};
   const view = { x: 0, y: 0, z: 1, fitted: false };
   let vp, world, mapImg, grid, toksEl, pingsEl, panel;
-  let selected = null;
+  let selected = null, lastMap = undefined;
 
   function G() { return Object.assign({ on: true, size: 70, ox: 0, oy: 0 }, S.meta.grid || {}); }
   function worldSize() {
@@ -30,8 +30,8 @@
     toksEl = $('.toks', host); pingsEl = $('.pings', host); panel = $('.tokpanel', host);
     host.querySelector('.zoomctl').addEventListener('click', e => {
       const z = e.target.closest('[data-z]'); if (!z) return;
-      if (z.dataset.z === 'fit') return B.fit();
-      zoomAt(vp.clientWidth / 2, vp.clientHeight / 2, z.dataset.z === 'in' ? 1.25 : 0.8);
+      if (z.dataset.z === 'fit') return B.fit(true);
+      zoomAt(vp.clientWidth / 2, vp.clientHeight / 2, z.dataset.z === 'in' ? 1.3 : 0.77);
     });
     bindPointer();
     addEventListener('resize', () => B.resize());
@@ -39,17 +39,26 @@
     panel.addEventListener('change', onPanelChange);
   };
   B.resize = function () { if (vp && !view.fitted && vp.clientWidth) B.fit(); apply(); };
-  B.fit = function () {
+  // whole: tüm haritayı göster. Aksi halde telefonda kareler çok küçük kalmasın diye kendi tokenına yakınlaş.
+  B.fit = function (whole) {
     if (!vp || !vp.clientWidth) return;
-    const ws = worldSize();
-    const z = Math.min(vp.clientWidth / ws.w, vp.clientHeight / ws.h) * 0.95;
-    view.z = Math.max(0.1, Math.min(3, z));
-    view.x = (vp.clientWidth - ws.w * view.z) / 2; view.y = (vp.clientHeight - ws.h * view.z) / 2;
+    const ws = worldSize(), g = G();
+    let z = Math.min(vp.clientWidth / ws.w, vp.clientHeight / ws.h) * 0.95;
+    const minZ = 34 / g.size;
+    if (!whole && z < minZ) {
+      z = Math.min(2, minZ);
+      const mine = Object.values(S.toks).find(t => App.canMoveTok(t) && t.kind === 'pc') || Object.values(S.toks)[0];
+      const cx = mine ? g.ox + (mine.x + (mine.size || 1) / 2) * g.size : ws.w / 2, cy = mine ? g.oy + (mine.y + (mine.size || 1) / 2) * g.size : ws.h / 2;
+      view.z = z; view.x = vp.clientWidth / 2 - cx * z; view.y = vp.clientHeight / 2 - cy * z;
+    } else {
+      view.z = Math.max(0.05, Math.min(3, z));
+      view.x = (vp.clientWidth - ws.w * view.z) / 2; view.y = (vp.clientHeight - ws.h * view.z) / 2;
+    }
     view.fitted = true; apply();
   };
   function apply() { if (world) { world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; world.style.setProperty("--gl", Math.max(1, 1.2 / view.z).toFixed(2) + "px"); } }
   function zoomAt(cx, cy, f) {
-    const nz = Math.max(0.1, Math.min(4, view.z * f)); f = nz / view.z;
+    const nz = Math.max(0.05, Math.min(4, view.z * f)); f = nz / view.z;
     view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.z = nz; apply();
   }
   B.viewCenterCell = function () {
@@ -72,6 +81,7 @@
     grid.hidden = !g.on;
     grid.style.backgroundSize = `${g.size}px ${g.size}px`;
     grid.style.backgroundPosition = `${g.ox}px ${g.oy}px`;
+    const mid = (m && m.img) || null; if (mid !== lastMap) { lastMap = mid; view.fitted = false; }
     if (!view.fitted) B.fit();
     // tokenlar
     const cur = S.init.list[S.init.turn];
@@ -146,7 +156,7 @@
       if (mode === 'pinch' && pts.size >= 2) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        const nz = Math.max(0.1, Math.min(4, pinch.z * d / pinch.d));
+        const nz = Math.max(0.05, Math.min(4, pinch.z * d / pinch.d));
         const r = vp.getBoundingClientRect();
         const cx = pinch.cx - r.left, cy = pinch.cy - r.top;
         const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;

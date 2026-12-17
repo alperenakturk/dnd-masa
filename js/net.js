@@ -24,6 +24,7 @@
     Net.client = c;
     c.on('connect', () => {
       c.subscribe(Net.base + '#', { qos: 1 }, () => {
+        Net.lastSync = Date.now();
         setStatus('online');
         handlers.onOnline && handlers.onOnline(!Net.connectedOnce);
         Net.connectedOnce = true;
@@ -50,6 +51,22 @@
     Net.client.publish(Net.base + path, payload, { qos: 1, retain: retain !== false });
     return Net.status === 'online';
   };
+  // Durum parçalarını sunucudan yeniden iste (abonelik yenilenince kayıtlı son haller tekrar gelir).
+  const STATE = ['m', 'init', 'log', 't/+', 'c/+', 'p/+'];
+  Net.resync = function () {
+    const c = Net.client; if (!c || !c.connected) return;
+    const tops = STATE.map(s => Net.base + s);
+    c.subscribe(tops, { qos: 1 }, () => { setTimeout(() => { if (c.connected) c.unsubscribe(tops); }, 4000); });
+    Net.lastSync = Date.now();
+  };
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const c = Net.client; if (!c) return;
+    if (!c.connected) { try { c.reconnect(); } catch (e) { } }
+    else if (Date.now() - hiddenAt > 10000) Net.resync();
+  });
+  addEventListener('online', () => { const c = Net.client; if (c && !c.connected) { try { c.reconnect(); } catch (e) { } } });
   Net.del = function (path) { return Net.pub(path, null, true); };
   Net.event = function (path, obj) { return Net.pub(path, obj, false); };
 
