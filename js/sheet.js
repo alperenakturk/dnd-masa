@@ -296,11 +296,7 @@
     if (JSON.stringify(cc) !== JSON.stringify(c)) App.setChar(cc);
   }
   function pickSlot(s, avail) {
-    return new Promise(res => {
-      const d = $('#dialog');
-      d.innerHTML = `<form method="dialog" class="dlg"><h3>${esc(s.n)}</h3><p>Hangi seviye slotu kullanacaksın? Yüksek slot daha güçlü yapar.</p><div class="btnrow">${avail.map(L => `<button class="btn primary" value="${L}">${L}. seviye slot</button>`).join('')}</div><div class="btnrow end"><button class="btn" value="">Vazgeç</button></div></form>`;
-      d.onclose = () => res(+d.returnValue || 0); d.showModal();
-    });
+    return App.dialog(`<form method="dialog" class="dlg"><h3>${esc(s.n)}</h3><p>Hangi seviye slotu kullanacaksın? Yüksek slot daha güçlü yapar.</p><div class="btnrow">${avail.map(L => `<button class="btn primary" value="${L}">${L}. seviye slot</button>`).join('')}</div><div class="btnrow end"><button class="btn" value="">Vazgeç</button></div></form>`).then(v => +v || 0);
   }
 
   // ---------- Kağıt olayları ----------
@@ -328,10 +324,9 @@
       case 'delete': if (await App.confirm('Karakteri sil?', (c.name || 'Bu karakter') + ' ve haritadaki tokenı silinecek.', 'Sil')) { App.delChar(c.id); S.ui.charId = null; } break;
       case 'owner': {
         const opts = Object.entries(S.pres).filter(([, p]) => p.name && p.role !== 'gm');
-        const d = $('#dialog');
-        d.innerHTML = `<form method="dialog" class="dlg"><h3>Bu karakter kimin?</h3><p>Seçtiğin oyuncu bu karakteri kendi telefonundan yönetebilir.</p><div class="btnrow col">${opts.map(([pid, p]) => `<button class="btn" value="${pid}">${esc(p.name)}${p.on ? '' : ' (çevrimdışı)'}</button>`).join('')}<button class="btn" value="__npc">Kimse (NPC / GM yönetir)</button></div><div class="btnrow end"><button class="btn ghost" value="">Vazgeç</button></div></form>`;
-        d.onclose = () => { const v = d.returnValue; if (!v) return; const x = deep(S.chars[c.id]); if (v === '__npc') { x.owner = null; x.ownerName = ''; x.npc = true; } else { x.owner = v; x.ownerName = S.pres[v].name; x.npc = false; } App.setChar(x); };
-        d.showModal(); break;
+        const v = await App.dialog(`<form method="dialog" class="dlg"><h3>Bu karakter kimin?</h3><p>Seçtiğin oyuncu bu karakteri kendi telefonundan yönetebilir.</p><div class="btnrow col">${opts.map(([pid, p]) => `<button class="btn" value="${pid}">${esc(p.name)}${p.on ? '' : ' (çevrimdışı)'}</button>`).join('')}<button class="btn" value="__npc">Kimse (NPC / GM yönetir)</button></div><div class="btnrow end"><button class="btn ghost" value="">Vazgeç</button></div></form>`);
+        if (!v || !S.chars[c.id]) break;
+        const x = deep(S.chars[c.id]); if (v === '__npc') { x.owner = null; x.ownerName = ''; x.npc = true; } else { x.owner = v; x.ownerName = (S.pres[v] || {}).name || ''; x.npc = false; } App.setChar(x); break;
       }
       case 'dmg': case 'heal': case 'temp': {
         const amt = Math.abs(parseInt(($('[data-sh-in="amt"]') || {}).value, 10) || 0);
@@ -506,6 +501,8 @@
         ${step < steps.length - 1 ? '<button class="btn primary" data-wz="next">İleri</button>' : `<button class="btn primary" data-wz="save">${isNew ? 'Karakteri kaydet' : 'Değişiklikleri kaydet'}</button>`}
       </footer></div>`;
     const body = $('.wiz-body', el); body.scrollTop = 0;
+    const ol = $('.wiz-steps', el), on = $('li.on', ol);
+    if (ol && on) ol.scrollLeft += on.getBoundingClientRect().left - ol.getBoundingClientRect().left - (ol.clientWidth - on.offsetWidth) / 2;
   }
   function card(group, val, on, title, desc, extra) {
     return `<button class="opt ${on ? 'on' : ''}" data-wz="set" data-g="${group}" data-v="${esc(val)}" aria-pressed="${on}"><b>${title}</b>${extra ? `<span class="opt-x">${extra}</span>` : ''}<p>${esc(desc)}</p></button>`;

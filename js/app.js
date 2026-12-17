@@ -102,7 +102,8 @@
     }
   }
   App.processImage = async function (file, maxSide, square, quality) {
-    if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Bu bir görsel dosyası değil.');
+    if (!file) throw new Error('Bu bir görsel dosyası değil.');
+    if (file.type && !/^image\//.test(file.type) && !/\.(jpe?g|png|gif|webp|bmp|heic|heif|avif)$/i.test(file.name || '')) throw new Error('Bu bir görsel dosyası değil.');
     if (file.size > 60 * 1024 * 1024) throw new Error('Görsel çok büyük (60 MB üstü). Daha küçük bir dosya seç.');
     let bmp;
     try { bmp = await createImageBitmap(file); } catch (e) {
@@ -477,21 +478,30 @@
     el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
     $('#toasts').appendChild(el); setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, kind === 'err' ? 5000 : 2600);
   };
-  App.confirm = function (title, body, ok) {
+  // Ortak pencere: düğmeye basılınca değeri döndürür. Yalnızca "close" olayına
+  // güvenmiyoruz; bazı tarayıcılar arka plandaki sekmede bu olayı geciktiriyor.
+  App.dialog = function (html) {
     return new Promise(res => {
-      const d = $('#dialog');
-      d.innerHTML = `<form method="dialog" class="dlg"><h3>${esc(title)}</h3><p>${esc(body)}</p><div class="btnrow end"><button value="no" class="btn">Vazgeç</button><button value="yes" class="btn danger">${esc(ok || 'Tamam')}</button></div></form>`;
-      d.onclose = () => res(d.returnValue === 'yes');
+      const d = $('#dialog'); let done = false;
+      const fin = v => { if (done) return; done = true; if (d.open) d.close(v); res(v); };
+      d.innerHTML = html; d.returnValue = '';
+      d.onclose = () => fin(d.returnValue);
+      d.oncancel = e => { e.preventDefault(); fin(''); };
+      const f = $('form', d);
+      f.addEventListener('submit', e => { e.preventDefault(); fin(e.submitter ? e.submitter.value : ''); });
+      const inp = $('input', d);
+      if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fin('yes'); } });
       d.showModal();
     });
   };
+  App.confirm = async function (title, body, ok) {
+    const v = await App.dialog(`<form method="dialog" class="dlg"><h3>${esc(title)}</h3><p>${esc(body)}</p><div class="btnrow end"><button value="no" class="btn">Vazgeç</button><button value="yes" class="btn danger">${esc(ok || 'Tamam')}</button></div></form>`);
+    return v === 'yes';
+  };
   App.prompt = function (title, label, val, type) {
-    return new Promise(res => {
-      const d = $('#dialog');
-      d.innerHTML = `<form method="dialog" class="dlg"><h3>${esc(title)}</h3><label class="field">${esc(label)}<input name="v" type="${type || 'text'}" value="${esc(val)}"></label><div class="btnrow end"><button value="no" class="btn" formnovalidate>Vazgeç</button><button value="yes" class="btn primary">Tamam</button></div></form>`;
-      d.onclose = () => res(d.returnValue === 'yes' ? $('input', d).value : null);
-      d.showModal(); setTimeout(() => $('input', d).select(), 30);
-    });
+    const p = App.dialog(`<form method="dialog" class="dlg"><h3>${esc(title)}</h3><label class="field">${esc(label)}<input name="v" type="${type || 'text'}" value="${esc(val)}"></label><div class="btnrow end"><button value="no" class="btn" formnovalidate>Vazgeç</button><button value="yes" class="btn primary">Tamam</button></div></form>`);
+    setTimeout(() => { const i = $('#dialog input'); if (i) i.select(); }, 30);
+    return p.then(v => v === 'yes' ? $('#dialog input').value : null);
   };
 
   // ---------- Sekmeler ----------

@@ -26,7 +26,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { font-family: var(--sans); font-size: 17px; line-height: 1.45; color: var(--ink); background: var(--wood); -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+body { font-family: var(--sans); font-size: 17px; line-height: 1.45; color: var(--ink); background: var(--wood); -webkit-text-size-adjust: 100%; overscroll-behavior: none; font-variant-numeric: lining-nums; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
@@ -53,7 +53,7 @@ a { color: var(--wax); }
 .btn.dmg { background: var(--wax); color: #fbf3e2; border-color: var(--wax-2); }
 .btn.heal { background: var(--heal); color: #f3fbef; border-color: #2e5d39; }
 .btn.file { position: relative; }
-.icon { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--ink-3); background: var(--paper); display: inline-grid; place-items: center; font-size: 1.1rem; line-height: 1; padding: 0; }
+.icon { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid var(--ink-3); background: var(--paper); color: var(--ink); display: inline-grid; place-items: center; font-size: 1.1rem; line-height: 1; padding: 0; }
 .linkbtn { background: none; border: 0; color: var(--wax); text-decoration: underline; padding: 0; }
 .btnrow { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0; }
 .btnrow.tight { margin: .2rem 0 .8rem; }
