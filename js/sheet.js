@@ -605,8 +605,8 @@
       let html = '<h2>Büyüler</h2>';
       if (o.cast) {
         const cl = W.cls;
-        const cans = Object.values(D.SPELLS).filter(s => s.lv === 0 && s.cls.includes(cl)).map(s => s.id);
-        const lvs = Object.values(D.SPELLS).filter(s => s.lv >= 1 && s.lv <= o.cast.maxLv && s.cls.includes(cl) && !o.cast.always.includes(s.id)).map(s => s.id);
+        const cans = Object.values(D.SPELLS).filter(s => s.lv === 0 && s.cls.includes(cl)).map(s => s.id).filter(k => !o.bonusCantrips.includes(k));
+        const lvs = Object.values(D.SPELLS).filter(s => s.lv >= 1 && s.lv <= o.cast.maxLv && s.cls.includes(cl) && !o.cast.always.includes(s.id) && s.id !== o.miSpell).map(s => s.id);
         W.cantrips = W.cantrips.filter(k => cans.includes(k)).slice(0, o.cast.nCantrips);
         W.spells = W.spells.filter(k => lvs.includes(k)).slice(0, o.cast.nPrep);
         html += `<p class="muted">Cantrip'ler sınırsız kullanılır. Seviyeli büyüler slot harcar (slotlar dinlenince dolar).</p>`;

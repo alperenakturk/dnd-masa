@@ -102,12 +102,13 @@
       const dexCap = ar[4] === null ? o.mod.dex : Math.min(ar[4], o.mod.dex);
       ac = ar[3] + dexCap; o.acNote = ar[0];
     } else {
-      const opts = [10 + o.mod.dex];
-      if (cl.unarmored === 'con') opts.push(10 + o.mod.dex + o.mod.con);
-      if (cl.unarmored === 'wis' && !c.shield) opts.push(10 + o.mod.dex + o.mod.wis);
-      if (c.cls === 'sorcerer' && lvl >= 3) opts.push(10 + o.mod.dex + o.mod.cha);
-      if (c.mageArmor) opts.push(13 + o.mod.dex);
-      ac = Math.max(...opts); o.acNote = c.mageArmor ? 'Büyü Zırhı' : (opts.length > 1 && ac > opts[0] ? 'Zırhsız Savunma' : 'Zırhsız');
+      const opts = [[10 + o.mod.dex, 'Zırhsız']];
+      if (cl.unarmored === 'con') opts.push([10 + o.mod.dex + o.mod.con, 'Zırhsız Savunma']);
+      if (cl.unarmored === 'wis' && !c.shield) opts.push([10 + o.mod.dex + o.mod.wis, 'Zırhsız Savunma']);
+      if (c.cls === 'sorcerer' && lvl >= 3) opts.push([10 + o.mod.dex + o.mod.cha, 'Ejder Dayanıklılığı']);
+      if (c.mageArmor) opts.push([13 + o.mod.dex, 'Büyü Zırhı']);
+      const best = opts.reduce((a, b) => b[0] > a[0] ? b : a);
+      ac = best[0]; o.acNote = best[1];
     }
     if (c.shield && !cl.noShield) ac += 2;
     if (ch.fs === 'defense' && c.armor && c.armor !== 'none') ac += 1;
