@@ -1,0 +1,57 @@
+/* Bağlantı: ücretsiz, hesapsız, herkese açık MQTT sunucusu üzerinden (WebSocket).
+   Her parça (harita ayarı, her token, her karakter, sıra) ayrı "retained" mesaj olarak saklanır;
+   yeni giren herkes son hali hemen alır. GM'in tarayıcısı her şeyin yedeğini tutar ve gerekirse yeniden yollar. */
+(function () {
+  const BROKERS = [
+    { n: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
+    { n: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' }
+  ];
+  const Net = {
+    BROKERS, client: null, base: '', status: 'off', handlers: {}, connectedOnce: false, brokerIdx: 0
+  };
+
+  Net.connect = function (room, brokerIdx, pid, handlers) {
+    Net.handlers = handlers;
+    Net.brokerIdx = brokerIdx || 0;
+    Net.base = 'dndmasa/v1/' + room + '/';
+    const b = BROKERS[Net.brokerIdx] || BROKERS[0];
+    setStatus('connecting');
+    const c = mqtt.connect(b.url, {
+      clientId: 'dm_' + pid.slice(0, 10) + '_' + Math.random().toString(36).slice(2, 7),
+      keepalive: 30, reconnectPeriod: 2500, connectTimeout: 10000, clean: true,
+      will: { topic: Net.base + 'p/' + pid, payload: JSON.stringify({ on: 0, pid }), qos: 1, retain: true }
+    });
+    Net.client = c;
+    c.on('connect', () => {
+      c.subscribe(Net.base + '#', { qos: 1 }, () => {
+        setStatus('online');
+        handlers.onOnline && handlers.onOnline(!Net.connectedOnce);
+        Net.connectedOnce = true;
+      });
+    });
+    c.on('reconnect', () => setStatus('connecting'));
+    c.on('offline', () => setStatus('offline'));
+    c.on('close', () => { if (Net.status === 'online') setStatus('offline'); });
+    c.on('error', e => { console.warn('mqtt', e && e.message); });
+    c.on('message', (topic, buf) => {
+      const path = topic.slice(Net.base.length);
+      let data = null;
+      if (buf && buf.length) {
+        try { data = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { return; }
+      }
+      handlers.onMsg && handlers.onMsg(path, data);
+    });
+  };
+  function setStatus(s) { Net.status = s; Net.handlers.onStatus && Net.handlers.onStatus(s); }
+
+  Net.pub = function (path, obj, retain) {
+    if (!Net.client) return false;
+    const payload = obj === null || obj === undefined ? '' : JSON.stringify(obj);
+    Net.client.publish(Net.base + path, payload, { qos: 1, retain: retain !== false });
+    return Net.status === 'online';
+  };
+  Net.del = function (path) { return Net.pub(path, null, true); };
+  Net.event = function (path, obj) { return Net.pub(path, obj, false); };
+
+  window.Net = Net;
+})();

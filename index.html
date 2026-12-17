@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Masa · D&amp;D sanal masa</title>
+<meta name="description" content="Arkadaşlarınla D&D oynamak için ortak harita, karakter kağıdı ve zar.">
+<meta name="theme-color" content="#2a1e16">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpolygon points='24,3 43,14 43,34 24,45 5,34 5,14' fill='%238a2f27' stroke='%23efe3c7' stroke-width='3'/%3E%3Ctext x='24' y='30' text-anchor='middle' font-size='14' font-family='serif' font-weight='700' fill='%23efe3c7'%3E20%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="gate" hidden></div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="logo-slot" aria-hidden="true"></span><b>Masa</b><span class="roomcode" id="hdr-room"></span></div>
+    <span id="conn" class="conn connecting">Bağlanıyor…</span>
+    <span id="hdr-gm" class="gmstate"></span>
+    <button class="me" id="hdr-me" data-act="whoami" title="Masadan çık / adını değiştir"></button>
+  </header>
+
+  <main class="stage">
+    <section id="tab-board" class="tabpane board-pane" aria-label="Harita"></section>
+    <aside class="side">
+      <nav class="sidetabs" aria-label="Paneller">
+        <button class="tabbtn" data-act="tab" data-tab="sheet">Karakter</button>
+        <button class="tabbtn" data-act="tab" data-tab="dice">Zar</button>
+        <button class="tabbtn" data-act="tab" data-tab="init">Sıra</button>
+        <button class="tabbtn gm-only" data-act="tab" data-tab="gm" hidden>Masa</button>
+      </nav>
+      <section id="tab-sheet" class="tabpane" aria-label="Karakter kağıdı"></section>
+      <section id="tab-dice" class="tabpane" aria-label="Zar"></section>
+      <section id="tab-init" class="tabpane" aria-label="Savaş sırası"></section>
+      <section id="tab-gm" class="tabpane" aria-label="Masa ayarları"></section>
+    </aside>
+  </main>
+
+  <nav class="bottomtabs" aria-label="Bölümler">
+    <button class="tabbtn" data-act="tab" data-tab="board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15"/></svg>Harita</button>
+    <button class="tabbtn" data-act="tab" data-tab="sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6z M14 2v5h5 M9 12h7 M9 16h7"/></svg>Karakter</button>
+    <button class="tabbtn" data-act="tab" data-tab="dice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 2v20 M3 7l9 5 9-5"/></svg>Zar</button>
+    <button class="tabbtn" data-act="tab" data-tab="init"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16 M4 12h12 M4 19h8"/></svg>Sıra</button>
+    <button class="tabbtn gm-only" data-act="tab" data-tab="gm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2"/></svg>Masa</button>
+  </nav>
+</div>
+
+<div id="wizard" hidden></div>
+<div id="rollcards" aria-live="polite"></div>
+<div id="toasts"></div>
+<canvas id="fxcanvas" aria-hidden="true"></canvas>
+<dialog id="dialog"></dialog>
+
+<script src="vendor/mqtt.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="js/data.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/avatar.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/net.js"></script>
+<script src="js/app.js"></script>
+<script src="js/board.js"></script>
+<script src="js/sheet.js"></script>
+<script>document.querySelectorAll('.logo-slot').forEach(e => e.outerHTML = App.logo());</script>
+</body>
+</html>
