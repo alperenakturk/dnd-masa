@@ -15,6 +15,24 @@ Hesap, şifre, kurulum yok. Telefonda ve bilgisayarda çalışır.
 - **Savaş sırası (inisiyatif), can takibi, durumlar (zehirli, yerde…), dinlenme.**
 - **Yedek:** GM her şeyi tek JSON dosyası olarak indirir, sonra geri yükler. Ayrıca her şey tarayıcıda otomatik kaydedilir.
 
+## Oyun günü nasıl kullanılır?
+
+**GM (oyunu yöneten):**
+1. Bilgisayarda https://alperenakturk.github.io/dnd-masa/ adresini aç, **Yeni masa kur**'a bas, adını yaz, **GM'im**'e bas.
+2. Sağdaki **Masa** sekmesinde davet linki ve karekod var. Linki gruba at ya da oyuncular karekodu telefonla okutsun.
+3. Aynı sekmeden haritayı yükle, kare boyunu haritadaki karelere göre ayarla.
+4. Canavarları **Canavar / NPC ekle** ile koy (isim, can, AC, saldırı). İstersen resimle ekle.
+5. Savaş başlayınca **Sıra** sekmesinde **Haritadakiler için at**, sonra her tur **Sıradaki**.
+6. Oyun bitince **Masa** sekmesinde **Yedeği indir**. Sonraki oyunda **Yedeği geri yükle**.
+
+**Oyuncu:**
+1. Linki aç, adını yaz, **Oyuncuyum**'a bas.
+2. Karakter sihirbazında sınıf, tür, geçmiş, yetenekler ve görünüşü seç, **Kaydet**.
+3. **Haritada göster** ile tokenını koy, parmağınla sürükle.
+4. Kağıtta silaha ya da büyüye dokun: zar otomatik atılır, herkes görür.
+
+İpuçları: Sayfayı yenilemek ya da telefonu kilitlemek sorun değil; geri gelince kaldığın yerden devam eder. Aynı adla başka cihazdan girersen karakterin seni bulur. Bağlantı sorunu olursa GM **Masa** sekmesinden **Diğer sunucuya geç**'e basar ve yeni linki gönderir.
+
 ## Nasıl çalışır? (teknik kısa not)
 
 - Statik site (HTML/CSS/JS), GitHub Pages'te yayında. Derleme yok.
