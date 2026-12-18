@@ -53,7 +53,9 @@
     const c = S.ui.charId && S.chars[S.ui.charId]; if (!c) return '';
     const onMap = Object.values(S.toks).some(t => t.charId === c.id);
     const p = c.owner && S.pres[c.owner];
-    return JSON.stringify([c.id, onMap, p ? p.name : '', Object.keys(S.chars).length]);
+    // Seçicideki çiplerde her karakterin sahibinin adı da yazıyor.
+    const owners = Object.values(S.chars).map(x => x.owner && S.pres[x.owner] ? S.pres[x.owner].name || '' : '');
+    return JSON.stringify([c.id, onMap, p ? p.name : '', Object.keys(S.chars).length, owners]);
   }
   Sh.stale = () => { const el = document.getElementById('tab-sheet'); return !!el && el.dataset.sig !== extSig(); };
   Sh.render = function () {

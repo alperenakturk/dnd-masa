@@ -100,6 +100,16 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     return txt.includes('Yeni Ad') || 'kağıtta yazan: ' + txt.replace(/\s+/g, ' ').slice(0, 120);
   });
 
+  // 1d) Seçili olmayan karakterin sahibi katılınca GM'in seçicisindeki ad da güncellenmeli.
+  await test('Bağlantı mesajı seçicideki diğer oyuncu adını günceller', async () => {
+    const c = makeChar(G, 'cowner2', { owner: 'pnew02', ownerName: 'X', name: 'İkinci' });
+    await recv(G, 'c/' + c.id, c);
+    G.App.S.ui.charId = 'cowner1'; G.App.showTab('sheet'); G.App.Sheet.render(); await sleep(50);
+    await recv(G, 'p/pnew02', { name: 'Zeynep', role: 'player', on: 1, pid: 'pnew02', t: Date.now() });
+    const chip = G.document.querySelector('#tab-sheet [data-sh=pick][data-id=cowner2]');
+    return (chip && chip.textContent.includes('Zeynep')) || 'çipte yazan: ' + (chip ? chip.textContent : 'çip yok');
+  });
+
   // 2) GM art arda iki hasar verir, oyuncu ilk hasarlı hâlin üstüne değişiklik yapar: ilk hasar iki kez sayılmamalı.
   await test('Art arda iki düzenleme: ilk hasar iki kez sayılmaz', async () => {
     const c = makeChar(G, 'cdouble', { owner: PLAYER.pid });
