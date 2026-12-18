@@ -74,11 +74,16 @@
   function onCharMsg(path, id, data) {
     const local = S.chars[id], pend = S.pend[path], me = S.me && S.me.pid;
     if (pend && local) {
-      if (data.by === me && (data.v || 0) <= pend) {
-        // Kendi gönderdiğimizin yankısı: sunucu onayladı.
-        if (data.v === pend) { delete S.pend[path]; S.base[path] = data; }
+      const bv = (S.base[path] && S.base[path].v) || 0, v = data.v || 0;
+      if (data.by === me && v <= pend) {
+        // Kendi gönderdiğimizin yankısı. Ara sürümler de tabanı ilerletir; yoksa sonraki
+        // birleştirmede o ara değişiklik iki kez sayılır (ör. art arda iki hasar).
+        if (v > bv) S.base[path] = data;
+        if (v === pend) delete S.pend[path];
         return;
       }
+      // Tabandan eski ya da aynı sürüm: geç gelmiş eski mesaj, birleştirme.
+      if (S.base[path] && v <= bv) return;
       // Bizim onaylanmamış değişikliğimiz varken başkasınınki geldi: birleştir ve yeniden yolla.
       const m = mergeVal(S.base[path] || data, local, data);
       m.id = id; m.v = Math.max(local.v || 0, data.v || 0) + 1; m.by = me;
@@ -212,11 +217,28 @@
   }
   // Parmak/fare basılıyken düğmeleri yeniden kurma: yoksa bırakınca dokunuş boşa gider.
   // Harita kendi sürüklemesini yönettiği için oradaki basışlar sayılmaz.
-  let pressing = false, pendParts = null;
-  document.addEventListener('pointerdown', e => { pressing = !(e.target.closest && e.target.closest('.vp')); }, true);
-  const release = () => { if (!pressing) return; pressing = false; setTimeout(() => { if (!pressing && pendParts) { const k = pendParts; pendParts = null; App.render(k === 'all' ? null : k); } }, 60); };
+  // Her parmak ayrı sayılır: haritaya dokunan ikinci parmak, kağıttaki ilk parmağın beklemesini bozmasın.
+  // Bırakma olayı hiç gelmezse (ör. açılan liste kutusu yutarsa) 3 sn sonra yine de çiz.
+  const downs = new Set(); let pressAt = 0, pendParts = null, pressT = 0;
+  let pressing = false;
+  const updPressing = () => { pressing = downs.size > 0 && Date.now() - pressAt < 3000; };
+  function flushPend() {
+    updPressing(); if (pressing || !pendParts) return;
+    const k = pendParts; pendParts = null; App.render(k === 'all' ? null : k);
+  }
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest && e.target.closest('.vp')) return;
+    if (!downs.size) pressAt = Date.now();
+    downs.add(e.pointerId); updPressing();
+    clearTimeout(pressT); pressT = setTimeout(() => { downs.clear(); flushPend(); }, 3100);
+  }, true);
+  const release = e => { if (!downs.delete(e.pointerId)) return; updPressing(); if (!downs.size) setTimeout(flushPend, 60); };
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);
+  const releaseAll = () => { downs.clear(); setTimeout(flushPend, 60); };
+  addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+  App._press = { downs, flush: flushPend, get pending() { return pendParts; } };
 
   // GM: sunucuda eksik olanı yeniden yayınla
   // Bağlanınca (ve yeniden bağlanınca): sunucunun görmediği yeni hallerimizi yeniden yolla.
@@ -623,14 +645,16 @@
     const all = !(parts instanceof Set), has = k => all || parts.has(k);
     renderHeader();
     if (all || has('board')) App.Board && App.Board.render();
+    updPressing();
     if (pressing) {
       // Basılı tutulan düğme kaybolmasın: listeleri bırakınca çiz.
       if (all || pendParts === 'all') pendParts = 'all';
       else { pendParts = pendParts || new Set(); parts.forEach(k => pendParts.add(k)); }
       return;
     }
-    if (all) App.Sheet && App.Sheet.render();
-    if (all || has('board')) renderInit();
+    // Token/bağlantı mesajı: kağıttaki "haritada mı" ve sahip adı değiştiyse kağıdı da çiz.
+    if (all || ((has('board') || has('pres')) && App.Sheet && App.Sheet.stale())) App.Sheet && App.Sheet.render();
+    if (all || has('board') || has('pres')) renderInit();
     const gmEl = $('#tab-gm');
     if ((all || has('pres') || has('board')) && gmEl && !gmEl.contains(document.activeElement)) renderGM();
     if (!$('#tab-dice').innerHTML) renderDice(); else if (all || has('log')) renderLog();

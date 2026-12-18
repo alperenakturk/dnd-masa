@@ -47,6 +47,15 @@
     return c;
   }
 
+  // Kağıtta başka mesajlardan gelen bilgiler: haritada mı (token), sahibin adı (kim bağlı).
+  // Token/bağlantı mesajı gelince kağıdı yalnızca bunlar değiştiyse yeniden çiz.
+  function extSig() {
+    const c = S.ui.charId && S.chars[S.ui.charId]; if (!c) return '';
+    const onMap = Object.values(S.toks).some(t => t.charId === c.id);
+    const p = c.owner && S.pres[c.owner];
+    return JSON.stringify([c.id, onMap, p ? p.name : '', Object.keys(S.chars).length]);
+  }
+  Sh.stale = () => { const el = document.getElementById('tab-sheet'); return !!el && el.dataset.sig !== extSig(); };
   Sh.render = function () {
     const el = $('#tab-sheet'); if (!el) return;
     if (el.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) { pending = true; return; }
@@ -58,7 +67,7 @@
       el.innerHTML = `<div class="pane-pad">${picker}<div class="empty-hero">${App.logo()}<h2>${App.isGM() ? 'Henüz karakter yok' : 'Karakterini oluştur'}</h2>
         <p>${App.isGM() ? 'Oyuncular kendi karakterlerini oluşturur. İstersen sen de birini onlar için ya da bir NPC olarak oluşturabilirsin.' : 'Sınıf, tür ve geçmiş seç; gerisini site hesaplar. Her seçeneğin yanında kısa bir açıklama var. 5 dakika sürer.'}</p>
         <button class="btn primary big" data-sh="new">Karakter oluştur</button></div></div>`;
-      return;
+      el.dataset.sig = extSig(); return;
     }
     const o = R.compute(c);
     const ed = App.canEditChar(c);
@@ -138,7 +147,7 @@
       ${ed ? `<h3 class="sec">Dinlenme</h3><div class="btnrow"><button class="btn" data-sh="short">Kısa dinlenme (1 saat)</button><button class="btn" data-sh="long">Uzun dinlenme (8 saat)</button></div>
         <p class="muted small">Kısa: can zarı harcayıp iyileşirsin, bazı haklar dolar. Uzun: her şey dolar.</p>` : ''}
     </div>`;
-    el.dataset.cid = c.id;
+    el.dataset.cid = c.id; el.dataset.sig = extSig();
     if (wasOpen.size) $$('details', el).forEach(d => { if (wasOpen.has(keyOf(d))) d.open = true; });
     App.renderAdv();
   };
@@ -333,6 +342,8 @@
       case 'edit': Sh.openWizard(c); break;
       case 'editspells': Sh.openWizard(c, 'spells'); break;
       case 'place': {
+        // Zaten haritadaysa ikinci token açma (ekran eski kalmış olabilir).
+        if (Object.values(S.toks).some(t => t.charId === c.id)) { App.showTab('board'); App.toast('Tokenın zaten haritada.'); Sh.render(); break; }
         const c0 = App.Board.viewCenterCell(), at = App.Board.freeCell(c0.x, c0.y, 1, true);
         App.setTok({ id: uid('t'), kind: 'pc', charId: c.id, x: at.x, y: at.y, size: 1 });
         App.showTab('board'); App.toast('Tokenın haritada. Sürükleyerek taşı.'); break;

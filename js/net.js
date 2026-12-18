@@ -15,6 +15,14 @@
     Net.brokerIdx = brokerIdx || 0;
     Net.base = 'dndmasa/v1/' + room + '/';
     const b = BROKERS[Net.brokerIdx] || BROKERS[0];
+    // Otomatik testler (tests/regress.html): ağ yok; gönderilenler Net.sent'e yazılır,
+    // gelen mesajları test kendisi Net.handlers.onMsg ile verir.
+    if (/[?&]nonet=1(&|$)/.test(location.search)) {
+      Net.sent = [];
+      Net.client = { connected: true, options: {}, on() { }, subscribe(t, o, cb) { cb && cb(); }, unsubscribe() { }, reconnect() { },
+        publish(t, p) { Net.sent.push([t.slice(Net.base.length), p ? JSON.parse(p) : null]); } };
+      setStatus('online'); Net.connectedOnce = true; return;
+    }
     setStatus('connecting');
     const c = mqtt.connect(b.url, {
       clientId: 'dm_' + pid.slice(0, 10) + '_' + Math.random().toString(36).slice(2, 7),

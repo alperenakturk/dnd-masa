@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masa · gerileme testleri</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 1.5rem; color: #222; }
+  h1 { font-size: 1.2rem; margin: 0 0 .3rem; }
+  p { margin: 0 0 1rem; color: #555; max-width: 70ch; }
+  li { margin: .25rem 0; }
+  .ok { color: #1d6b2f; } .bad { color: #a11; font-weight: 600; }
+  #frames { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 1rem; }
+  iframe { width: 390px; height: 560px; border: 1px solid #bbb; }
+</style>
+</head>
+<body>
+<h1>Masa · otomatik gerileme testleri</h1>
+<p>Uygulamanın kendisini ağsız (<code>?nonet=1</code>) çerçevelerde açar, mesajları sırasını biz seçerek verir ve sonucu kontrol eder.
+Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</code>. Herkese açık sunucuya hiçbir şey gönderilmez.</p>
+<ol id="out"></ol>
+<div id="frames"></div>
+<script>
+(async function () {
+  const ROOM = 'testoda-' + Math.random().toString(36).slice(2, 8);
+  const out = document.getElementById('out');
+  const results = []; window.__results = results;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const clone = x => JSON.parse(JSON.stringify(x));
+  function report(name, ok, detail) {
+    results.push({ name, ok, detail });
+    const li = document.createElement('li');
+    li.className = ok ? 'ok' : 'bad';
+    li.textContent = (ok ? 'GEÇTİ  ' : 'KALDI  ') + name + (detail ? ' (' + detail + ')' : '');
+    out.appendChild(li);
+  }
+  // Uygulamayı verilen kimlikle ağsız bir çerçevede aç.
+  let nsN = 0;
+  async function openApp(me) {
+    const ns = 't' + Math.random().toString(36).slice(2, 7) + (nsN++);
+    localStorage.setItem(ns + 'dm.pid', me.pid);
+    localStorage.setItem(ns + 'dm.me.' + ROOM, JSON.stringify(me));
+    const f = document.createElement('iframe');
+    f.src = '../index.html?nonet=1&ns=' + ns + '#' + ROOM;
+    document.getElementById('frames').appendChild(f);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10000) {
+      const w = f.contentWindow;
+      if (w && w.App && w.App.S && w.App.S.me && w.Net && w.Net.handlers && w.Net.handlers.onMsg && w.App.Sheet) { await sleep(150); return w; }
+      await sleep(50);
+    }
+    throw new Error('Uygulama açılmadı');
+  }
+  const recv = async (w, path, data) => { w.Net.handlers.onMsg(path, clone(data)); await sleep(80); };
+  function makeChar(w, id, extra) {
+    const c = w.R.blankChar();
+    return Object.assign(c, { id, name: 'Test ' + id, cls: 'fighter', level: 3, v: 1, by: 'pgm0' }, extra || {});
+  }
+  const ptr = (w, el, type, id) => el.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, isPrimary: id === 1, pointerType: 'touch' }));
+  const PLAYER = { pid: 'pplayer01', name: 'Oyuncu', role: 'player' };
+  const GM = { pid: 'pgm0', name: 'GM', role: 'gm' };
+
+  async function test(name, fn) {
+    try { const r = await fn(); report(name, r === true, r === true ? '' : String(r)); }
+    catch (e) { report(name, false, 'hata: ' + e.message); }
+  }
+
+  const P = await openApp(PLAYER), G = await openApp(GM);
+
+  // 1) GM oyuncunun tokenını haritaya koyunca oyuncunun kağıdındaki "Haritaya koy" kaybolmalı.
+  await test('Token gelince kağıttaki "Haritaya koy" düğmesi kalkar', async () => {
+    const c = makeChar(P, 'cplace1', { owner: PLAYER.pid, ownerName: 'Oyuncu' });
+    await recv(P, 'c/' + c.id, c);
+    P.App.showTab('sheet'); P.App.Sheet.render(); await sleep(50);
+    if (!P.document.querySelector('#tab-sheet [data-sh=place]')) return 'ön koşul: düğme baştan yok';
+    await recv(P, 't/tplace1', { id: 'tplace1', kind: 'pc', charId: c.id, x: 3, y: 3, size: 1, v: 1 });
+    return !P.document.querySelector('#tab-sheet [data-sh=place]') || 'düğme hâlâ görünüyor';
+  });
+
+  // 1b) Eski ekranda "Haritaya koy"a basılsa bile ikinci token açılmamalı.
+  await test('Zaten haritadaysa "Haritaya koy" ikinci token açmaz', async () => {
+    const c = makeChar(P, 'cplace2', { owner: PLAYER.pid, ownerName: 'Oyuncu' });
+    await recv(P, 'c/' + c.id, c);
+    P.App.S.ui.charId = c.id; P.App.showTab('sheet'); P.App.Sheet.render(); await sleep(50);
+    const btn = P.document.querySelector('#tab-sheet [data-sh=place]');
+    if (!btn) return 'ön koşul: düğme yok';
+    P.App.S.toks.tsilent = { id: 'tsilent', kind: 'pc', charId: c.id, x: 1, y: 1, size: 1, v: 1 }; // ekran çizilmeden geldi
+    btn.click(); await sleep(150);
+    const n = Object.values(P.App.S.toks).filter(t => t.charId === c.id).length;
+    return n === 1 || ('token sayısı ' + n);
+  });
+
+  // 1c) Biri katılınca GM'in kağıdındaki oyuncu adı güncellenmeli.
+  await test('Bağlantı mesajı kağıttaki oyuncu adını günceller', async () => {
+    const c = makeChar(G, 'cowner1', { owner: 'pnew01', ownerName: 'Eski Ad' });
+    await recv(G, 'c/' + c.id, c);
+    G.App.S.ui.charId = c.id; G.App.showTab('sheet'); G.App.Sheet.render(); await sleep(50);
+    await recv(G, 'p/pnew01', { name: 'Yeni Ad', role: 'player', on: 1, pid: 'pnew01', t: Date.now() });
+    const txt = G.document.querySelector('#tab-sheet .sh-head').textContent;
+    return txt.includes('Yeni Ad') || 'kağıtta yazan: ' + txt.replace(/\s+/g, ' ').slice(0, 120);
+  });
+
+  // 2) GM art arda iki hasar verir, oyuncu ilk hasarlı hâlin üstüne değişiklik yapar: ilk hasar iki kez sayılmamalı.
+  await test('Art arda iki düzenleme: ilk hasar iki kez sayılmaz', async () => {
+    const c = makeChar(G, 'cdouble', { owner: PLAYER.pid });
+    const max = G.R.compute(c).maxHp; c.hp.cur = max - 2;
+    await recv(G, 'c/' + c.id, c);
+    const sentFrom = G.Net.sent.length;
+    for (const d of [-1, -1]) { const x = G.App.deep(G.App.S.chars[c.id]); G.App.Sheet.applyHp(x, d); G.App.setChar(x, true); }
+    const mine = G.Net.sent.slice(sentFrom).filter(([p]) => p === 'c/' + c.id).map(([, d]) => d);
+    if (mine.length < 2) return 'ön koşul: iki gönderim yok';
+    await recv(G, 'c/' + c.id, mine[0]);                     // ilk düzenlememizin yankısı
+    const theirs = Object.assign(clone(mine[0]), { v: mine[0].v + 1, by: PLAYER.pid, insp: true }); // oyuncu ilk hâlin üstüne
+    await recv(G, 'c/' + c.id, theirs);
+    const r = G.App.S.chars[c.id];
+    return (r.hp.cur === max - 4 && r.insp === true) || ('HP ' + r.hp.cur + ' (beklenen ' + (max - 4) + '), ilham ' + r.insp);
+  });
+
+  // 3) Onaylanmamış düzenleme varken geç gelen eski bir mesaj birleştirilmemeli.
+  await test('Geç gelen eski mesaj birleştirilmez', async () => {
+    const c = makeChar(G, 'cstale', { owner: PLAYER.pid, insp: true, v: 5 });
+    const max = G.R.compute(c).maxHp; c.hp.cur = max - 6;
+    await recv(G, 'c/' + c.id, c);
+    const x = G.App.deep(G.App.S.chars[c.id]); G.App.Sheet.applyHp(x, -2); G.App.setChar(x, true); // bekleyen düzenleme
+    const old = Object.assign(clone(c), { v: 2, by: PLAYER.pid, insp: false });
+    old.hp = { cur: max - 5, temp: 0 };
+    await recv(G, 'c/' + c.id, old);
+    const r = G.App.S.chars[c.id];
+    return (r.hp.cur === max - 8 && r.insp === true) || ('HP ' + r.hp.cur + ' (beklenen ' + (max - 8) + '), ilham ' + r.insp);
+  });
+
+  // 4) Bir parmak kağıtta, ikinci parmak haritada: ilk parmak kalkınca bekleyen çizim yapılmalı.
+  await test('İki parmak: kağıttaki parmak kalkınca bekleyen çizim yapılır', async () => {
+    const c = makeChar(P, 'cpress', { owner: PLAYER.pid });
+    await recv(P, 'c/' + c.id, c);
+    P.App.S.ui.charId = c.id; P.App.showTab('sheet'); P.App.Sheet.render(); await sleep(50);
+    const btn = P.document.querySelector('#tab-sheet [data-sh=save]'), vp = P.document.querySelector('.vp');
+    ptr(P, btn, 'pointerdown', 1);
+    ptr(P, vp, 'pointerdown', 2); ptr(P, vp, 'pointerup', 2);
+    const y = Object.assign(clone(c), { v: 2, by: GM.pid, notes: 'GM notu', hp: { cur: 3, temp: 0 } });
+    await recv(P, 'c/' + c.id, y);
+    if (!btn.isConnected) return 'parmak basılıyken kağıt yeniden kuruldu';
+    ptr(P, btn, 'pointerup', 1); await sleep(200);
+    const shown = (P.document.querySelector('#tab-sheet .hpnum b') || {}).textContent;
+    return shown === '3' || ('ekrandaki HP ' + shown + ' (beklenen 3)');
+  });
+
+  // 4b) Bırakma olayı hiç gelmezse (ör. açılan liste kutusu) çizim 3 sn içinde yine yapılır.
+  await test('Bırakma gelmezse bekleyen çizim 3 sn sonra yapılır', async () => {
+    const c = P.App.S.chars.cpress;
+    const btn = P.document.querySelector('#tab-sheet [data-sh=save]');
+    ptr(P, btn, 'pointerdown', 7);
+    await recv(P, 'c/' + c.id, Object.assign(clone(c), { v: (c.v || 0) + 1, by: GM.pid, hp: { cur: 4, temp: 0 } }));
+    await sleep(3400);
+    const shown = (P.document.querySelector('#tab-sheet .hpnum b') || {}).textContent;
+    return shown === '4' || ('ekrandaki HP ' + shown + ' (beklenen 4)');
+  });
+
+  // 5) Bir canavarın taşınması oyuncunun kağıdını yeniden kurmamalı (dokunuşlar kaybolmasın).
+  await test('Canavar taşınırken kağıt yeniden kurulmaz', async () => {
+    P.App.S.ui.charId = 'cpress'; P.App.showTab('sheet'); P.App.Sheet.render(); await sleep(50);
+    const btn = P.document.querySelector('#tab-sheet [data-sh=save]');
+    for (let i = 1; i <= 5; i++) await recv(P, 't/tgob1', { id: 'tgob1', kind: 'npc', name: 'Goblin', x: i, y: 2, size: 1, hp: 7, max: 7, v: i });
+    return (btn.isConnected && P.App.S.toks.tgob1.x === 5) || 'kağıt yeniden kuruldu ya da token gelmedi';
+  });
+
+  // 6) GM ile oyuncu aynı anda aynı karakteri değiştirir: ikisi de kalmalı (HP farkları toplanır).
+  await test('Aynı anda iki düzenleme birleşir', async () => {
+    const c = makeChar(G, 'cboth', { owner: PLAYER.pid, v: 10 });
+    const max = G.R.compute(c).maxHp; c.hp.cur = max - 10;
+    await recv(G, 'c/' + c.id, c);
+    const x = G.App.deep(G.App.S.chars[c.id]); G.App.Sheet.applyHp(x, -5); G.App.setChar(x, true);
+    const theirs = Object.assign(clone(c), { v: 11, by: PLAYER.pid, slots: { 1: 1 } }); theirs.hp = { cur: max - 7, temp: 0 };
+    await recv(G, 'c/' + c.id, theirs);
+    const r = G.App.S.chars[c.id];
+    return (r.hp.cur === max - 12 && r.slots[1] === 1) || ('HP ' + r.hp.cur + ' (beklenen ' + (max - 12) + '), slot ' + JSON.stringify(r.slots));
+  });
+
+  const pass = results.filter(r => r.ok).length;
+  document.title = (pass === results.length ? 'PASS ' : 'FAIL ') + pass + '/' + results.length;
+  const sum = document.createElement('p'); sum.innerHTML = '<b>' + document.title + '</b>'; out.after(sum);
+})().catch(e => { document.title = 'FAIL setup'; document.getElementById('out').textContent = 'Kurulum hatası: ' + e.message; });
+</script>
+</body>
+</html>
