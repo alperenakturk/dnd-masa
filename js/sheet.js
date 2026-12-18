@@ -233,12 +233,12 @@
   async function doCast(c, o, id) {
     const s = D.SPELLS[id]; if (!s) return;
     const cs = R.spellCaster(c, o, id);
-    let slotLv = 0; const cc = deep(c);
+    let slotLv = 0, useFree = null;
     if (s.lv > 0) {
       const freeK = FREE[id] || (o.miSpell === id ? 'mi' : null);
       const freeRes = freeK && o.res.find(r => r.k === freeK);
       if (freeRes && resLeft(c, freeRes) > 0 && await App.confirm(s.n + ' yap', freeRes.n + ' hakkını kullanıp slotsuz yapabilirsin (' + resLeft(c, freeRes) + ' hak kaldı).', 'Slotsuz yap').catch(() => false)) {
-        useRes(cc, freeK); slotLv = s.lv;
+        useFree = freeK; slotLv = s.lv;
       } else {
         const slots = o.cast ? o.cast.slots : {};
         const avail = Object.keys(slots).map(Number).filter(L => L >= s.lv && (slots[L] - (+(c.slots || {})[L] || 0)) > 0);
@@ -247,9 +247,14 @@
         if (avail.length > 1) {
           const pick = await pickSlot(s, avail); if (!pick) return; slotLv = pick;
         }
-        cc.slots = Object.assign({}, cc.slots); cc.slots[slotLv] = (+cc.slots[slotLv] || 0) + 1;
       }
     }
+    // Pencere açıkken başkası (ör. GM) karakteri değiştirmiş olabilir: en güncel halinden devam et.
+    if (!S.chars[c.id]) return;
+    c = S.chars[c.id]; o = R.compute(c);
+    const cc = deep(c);
+    if (useFree) useRes(cc, useFree);
+    else if (s.lv > 0) { cc.slots = Object.assign({}, cc.slots); cc.slots[slotLv] = (+cc.slots[slotLv] || 0) + 1; }
     const up = Math.max(0, slotLv - s.lv);
     const ctx = ctxOf(c, o);
     const lines = []; let fx = s.dt ? FX.kindFor(s.dt) : 'force';
@@ -315,7 +320,7 @@
       case 'edit': Sh.openWizard(c); break;
       case 'editspells': Sh.openWizard(c, 'spells'); break;
       case 'place': {
-        const at = App.Board.viewCenterCell();
+        const c0 = App.Board.viewCenterCell(), at = App.Board.freeCell(c0.x, c0.y, 1, true);
         App.setTok({ id: uid('t'), kind: 'pc', charId: c.id, x: at.x, y: at.y, size: 1 });
         App.showTab('board'); App.toast('Tokenın haritada. Sürükleyerek taşı.'); break;
       }
@@ -764,6 +769,15 @@
     if (!W.name) { step = 0; drawWizard(); App.toast('Karakterine bir ad ver.', 'err'); return; }
     if (W._method === 'arr' && new Set(D.ABIL.map(([a]) => W.base[a])).size < 6) { step = stepsFor().findIndex(s => s[0] === 'abil'); drawWizard(); App.toast('Yetenek puanlarında aynı sayı iki kez var.', 'err'); return; }
     W.level = o.lvl;
+    if (!isNew) {
+      // Sihirbaz açıkken başkası karakteri değiştirmiş olabilir (GM can düşürdü vb.):
+      // sihirbazda dokunulmayan alanları güncel halinden al.
+      const live = S.chars[W.id];
+      if (!live) { closeWizard(); App.toast('Bu karakter bu arada silinmiş.', 'err'); return; }
+      const orig = JSON.parse(W0 || '{}');
+      Object.keys(live).forEach(k => { if (k !== 'v' && JSON.stringify(W[k]) === JSON.stringify(orig[k])) W[k] = deep(live[k]); });
+      W.v = live.v;
+    }
     if (W.hp.cur != null) W.hp.cur = Math.min(W.hp.cur, o.maxHp);
     const c = deep(W); delete c._tmp;
     const first = isNew;

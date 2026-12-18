@@ -66,6 +66,22 @@
     const wx = (vp.clientWidth / 2 - view.x) / view.z, wy = (vp.clientHeight / 2 - view.y) / view.z;
     return { x: Math.max(0, Math.floor((wx - g.ox) / g.size)), y: Math.max(0, Math.floor((wy - g.oy) / g.size)) };
   };
+  // (x, y) yakınında boş bir kare bul; tokenlar üst üste binmesin.
+  // spread: aynı anda yerleştiren oyuncular çakışmasın diye en yakın 3×3 alandan rastgele seç.
+  B.freeCell = function (x, y, size, spread) {
+    size = size || 1;
+    const toks = Object.values(S.toks || {});
+    const free = (cx, cy) => cx >= 0 && cy >= 0 && !toks.some(t => { const s = t.size || 1; return cx < t.x + s && t.x < cx + size && cy < t.y + s && t.y < cy + size; });
+    for (let r = spread ? 1 : 0; r < 20; r++) {
+      const ring = [];
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (!spread && Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        if (free(x + dx, y + dy)) ring.push({ x: x + dx, y: y + dy });
+      }
+      if (ring.length) return spread ? ring[Math.floor(Math.random() * ring.length)] : ring[0];
+    }
+    return { x, y };
+  };
 
   B.render = function () {
     if (!vp) return;
@@ -141,10 +157,16 @@
         if (drag && drag.el) cancelDrag();
         mode = 'pinch'; return;
       }
-      const tokEl = e.target.closest('.tok');
+      let tokEl = e.target.closest('.tok');
+      // Üst üste binen tokenlarda kendi tokenını tercih et.
+      if (tokEl && !App.canMoveTok(S.toks[tokEl.dataset.id] || {})) {
+        const alt = document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest && n.closest('.tok')).find(n => n && S.toks[n.dataset.id] && App.canMoveTok(S.toks[n.dataset.id]));
+        if (alt) tokEl = alt;
+      }
+      if (tokEl && !S.toks[tokEl.dataset.id]) tokEl = null;
       if (tokEl) {
         const t = S.toks[tokEl.dataset.id];
-        drag = { id: t.id, el: tokEl, sx: e.clientX, sy: e.clientY, ox: parseFloat(tokEl.style.left), oy: parseFloat(tokEl.style.top), moved: false, can: App.canMoveTok(t) };
+        drag = { id: t.id, el: tokEl, sx: e.clientX, sy: e.clientY, ox: parseFloat(tokEl.style.left), oy: parseFloat(tokEl.style.top), moved: false, can: App.canMoveTok(t), vx: view.x, vy: view.y };
         mode = 'tok';
       } else {
         mode = 'pan'; drag = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
@@ -167,6 +189,7 @@
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
       if (Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
       if (mode === 'pan') { view.x = drag.vx + dx; view.y = drag.vy + dy; apply(); }
+      if (mode === 'tok' && !drag.can && drag.moved) { view.x = drag.vx + dx; view.y = drag.vy + dy; apply(); }
       if (mode === 'tok' && drag.can && drag.moved) {
         drag.el.classList.add('drag');
         const nx = drag.ox + dx / view.z, ny = drag.oy + dy / view.z;

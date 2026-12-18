@@ -14,7 +14,7 @@
     room: '', broker: 0, me: null,
     meta: { v: 0, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' },
     toks: {}, chars: {}, init: { v: 0, list: [], turn: 0, round: 1 }, log: [], pres: {},
-    imgs: {}, imgParts: {}, seen: {}, ui: { tab: 'sheet', charId: null, adv: '', hidden: false }
+    imgs: {}, imgParts: {}, seen: {}, dead: {}, ui: { tab: 'sheet', charId: null, adv: '', hidden: false }
   };
 
   // ---------- IndexedDB (kalıcı kayıt) ----------
@@ -38,9 +38,10 @@
   let saveT = 0;
   App.save = function () {
     clearTimeout(saveT);
-    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60) }), 400);
+    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead }), 400);
   };
 
+  const ID_RE = /^[a-z0-9_-]{1,40}$/i, IMG_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
   // ---------- Kimlik ----------
   App.isGM = () => S.me && S.me.role === 'gm';
   App.canEditChar = c => !!c && (App.isGM() || c.owner === S.me.pid);
@@ -51,14 +52,20 @@
   App.setChar = function (c, quiet) {
     c.v = (c.v || 0) + 1; S.chars[c.id] = c; Net.pub('c/' + c.id, c); App.save(); if (!quiet) App.render();
   };
+  // Silme: boş mesaj yerine "silindi" işareti bırak. Böylece o an çevrimdışı olan
+  // telefon geri gelince de silindiğini öğrenir ve eski kopya geri dönmez.
+  function kill(path, local) {
+    const v = Math.max((local && local.v) || 0, S.dead[path] || 0) + 1;
+    S.dead[path] = v; Net.pub(path, { del: 1, v });
+  }
   App.delChar = function (id) {
-    delete S.chars[id]; Net.del('c/' + id);
+    kill('c/' + id, S.chars[id]); delete S.chars[id];
     Object.values(S.toks).forEach(t => { if (t.charId === id) App.delTok(t.id, true); });
     S.init.list = S.init.list.filter(e => e.charId !== id); App.setInit(S.init, true);
     App.save(); App.render();
   };
   App.setTok = function (t, quiet) { t.v = (t.v || 0) + 1; S.toks[t.id] = t; Net.pub('t/' + t.id, t); App.save(); if (!quiet) App.render(); };
-  App.delTok = function (id, quiet) { delete S.toks[id]; Net.del('t/' + id); App.save(); if (!quiet) App.render(); };
+  App.delTok = function (id, quiet) { kill('t/' + id, S.toks[id]); delete S.toks[id]; App.save(); if (!quiet) App.render(); };
   App.setMeta = function (m, quiet) { m.v = (m.v || 0) + 1; S.meta = m; Net.pub('m', m); App.save(); if (!quiet) App.render(); };
   App.setInit = function (i, quiet) { i.v = (i.v || 0) + 1; S.init = i; Net.pub('init', i); App.save(); if (!quiet) App.render(); };
 
@@ -129,8 +136,11 @@
     if (seg[0] !== 'e' && seg[0] !== 'i' && seg[0] !== 'p') S.seen[path] = data ? vv : -1;
     switch (seg[0]) {
       case 'm': if (data && accept(S.meta, data)) { S.meta = data; changed(); } break;
-      case 't': if (!data) { if (S.toks[seg[1]]) { delete S.toks[seg[1]]; changed(); } } else if (accept(S.toks[seg[1]], data)) { S.toks[seg[1]] = data; changed('board'); } break;
-      case 'c': if (!data) { if (S.chars[seg[1]]) { delete S.chars[seg[1]]; changed(); } } else if (accept(S.chars[seg[1]], data)) { S.chars[seg[1]] = data; changed(); } break;
+      case 't': case 'c': if (seg[1] && !ID_RE.test(seg[1])) break;
+        if (data && data.del) { if (!(S.dead[path] >= vv)) S.dead[path] = vv; const box = seg[0] === 't' ? S.toks : S.chars; if (box[seg[1]] && (box[seg[1]].v || 0) <= vv) { delete box[seg[1]]; changed(); } break; }
+        if (data && S.dead[path] >= vv) break;
+        if (seg[0] === 'c') { if (!data) { if (S.chars[seg[1]]) { delete S.chars[seg[1]]; changed(); } } else if (accept(S.chars[seg[1]], data)) { S.chars[seg[1]] = data; changed(); } break; }
+        if (!data) { if (S.toks[seg[1]]) { delete S.toks[seg[1]]; changed(); } } else if (accept(S.toks[seg[1]], data)) { S.toks[seg[1]] = data; changed('board'); } break;
       case 'init': if (data && accept(S.init, data)) { S.init = data; changed(); } break;
       case 'log': if (data && Array.isArray(data.list)) { mergeLog(data.list); changed('log'); } break;
       case 'p': if (data) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); if (S.me && seg[1] === S.me.pid && !data.on && Net.status === 'online') setTimeout(announce, 300); } break;
@@ -349,19 +359,19 @@
   // ---------- GM masası ----------
   function renderGM() {
     const el = $('#tab-gm'); if (!el) return;
-    if (!App.isGM()) { el.innerHTML = ''; return; }
+    if (!App.isGM()) { el.innerHTML = ''; delete el.dataset.gmFor; return; }
     const m = S.meta, g = m.grid || {};
     const link = App.link();
     const players = Object.entries(S.pres).filter(([, p]) => p.name);
-    el.innerHTML = `<div class="pane-pad">
+    const html = `<div class="pane-pad">
       <h2>Masa ayarları</h2>
-      <section class="card">
+      <section class="card" data-sec="invite">
         <h3>Oyuncuları davet et</h3>
         <p class="muted">Bu linki oyunculara gönder ya da telefonlarıyla karekodu okutsunlar.</p>
         <div class="linkbox"><input readonly value="${esc(link)}" aria-label="Masa linki"><button class="btn" data-act="copylink">Kopyala</button></div>
         <div id="qr" class="qr"></div>
       </section>
-      <section class="card">
+      <section class="card" data-sec="map">
         <h3>Harita</h3>
         ${m.map && m.map.img ? `<p class="muted">Harita yüklü (${m.map.w}×${m.map.h} piksel).</p>` : '<p class="muted">Harita yok; tokenlar düz bir masa üstünde durur.</p>'}
         <div class="btnrow"><label class="btn primary file">Harita yükle<input type="file" accept="image/*" data-act="mapfile" hidden></label>
@@ -372,7 +382,7 @@
         <label class="range">Kaydır (dikey) <input type="range" min="0" max="${g.size || 70}" value="${g.oy || 0}" data-act="gridoy"><b>${g.oy || 0}</b></label>
         <p class="muted small">İpucu: Haritadaki kareler çizgilerle örtüşsün diye kare boyunu ve kaydırmayı ayarla.</p>
       </section>
-      <section class="card">
+      <section class="card" data-sec="npc">
         <h3>Canavar / NPC ekle</h3>
         <div class="form2">
           <label>Ad<input data-f="npcname" value="Goblin" maxlength="30"></label>
@@ -387,21 +397,36 @@
         <label class="check"><input type="checkbox" data-f="npchide" checked> HP'yi oyunculardan gizle</label>
         <div class="btnrow"><button class="btn primary" data-act="npcadd">Haritaya ekle</button><label class="btn file">Resimle ekle<input type="file" accept="image/*" data-act="npcimg" hidden></label></div>
       </section>
-      <section class="card">
+      <section class="card" data-sec="players">
         <h3>Masadakiler</h3>
         ${players.length ? `<ul class="plist">${players.map(([pid, p]) => `<li><i class="dot ${p.on ? 'on' : ''}"></i>${esc(p.name)} <small>${p.role === 'gm' ? 'GM' : 'oyuncu'}${p.on ? '' : ' · çevrimdışı'}</small></li>`).join('')}</ul>` : '<p class="muted">Henüz kimse bağlanmadı.</p>'}
       </section>
-      <section class="card">
+      <section class="card" data-sec="save">
         <h3>Kaydet ve geri yükle</h3>
         <p class="muted">Her şey bu tarayıcıda otomatik kaydedilir. Oturum sonunda yedek dosyasını indir; başka gün aynı yerden devam etmek için geri yükle.</p>
         <div class="btnrow"><button class="btn primary" data-act="export">Yedeği indir (JSON)</button>
         <label class="btn file">Yedeği geri yükle<input type="file" accept=".json,application/json" data-act="import" hidden></label></div>
         <button class="btn danger" data-act="reset">Masayı sıfırla…</button>
       </section>
-      <p class="muted small">Bağlantı: ${esc(Net.BROKERS[S.broker].n)} (ücretsiz, herkese açık sunucu). Çalışmazsa: <button class="linkbtn" data-act="switchbroker">diğer sunucuya geç</button> (yeni link oluşur).</p>
+      <p class="muted small" data-sec="broker">Bağlantı: ${esc(Net.BROKERS[S.broker].n)} (ücretsiz, herkese açık sunucu). Çalışmazsa: <button class="linkbtn" data-act="switchbroker">diğer sunucuya geç</button> (yeni link oluşur).</p>
       ${App.footer()}
     </div>`;
-    App.drawQR($('#qr'), link);
+    // Sadece değişen bölümü yeniden çiz: yazılan NPC bilgisi ya da açık dosya seçici kaybolmasın.
+    const tmp = document.createElement('div'); tmp.innerHTML = html;
+    const fresh = $$('[data-sec]', tmp);
+    const old = $$('[data-sec]', el);
+    if (old.length !== fresh.length || el.dataset.gmFor !== S.room) {
+      el.innerHTML = html; el.dataset.gmFor = S.room;
+      $$('[data-sec]', el).forEach((o, i) => { o.dataset.html = fresh[i].innerHTML; });
+      App.drawQR($('#qr'), link); return;
+    }
+    fresh.forEach((n, i) => {
+      const o = old[i];
+      if (o.dataset.sec === 'npc' || o.dataset.sec === 'save') return;
+      if (o.dataset.html === n.innerHTML) return;
+      o.innerHTML = n.innerHTML; o.dataset.html = n.innerHTML;
+      if (o.dataset.sec === 'invite') App.drawQR($('#qr'), link);
+    });
   }
   App.drawQR = function (el, text) {
     if (!el || !window.qrcode) return;
@@ -426,14 +451,17 @@
     try { data = JSON.parse(await file.text()); } catch (e) { return App.toast('Bu dosya okunamadı. Masa yedeği (JSON) seçtiğinden emin ol.', 'err'); }
     if (!data || data.app !== 'dnd-masa' || typeof data.chars !== 'object') return App.toast('Bu dosya bir masa yedeği değil.', 'err');
     if (!await App.confirm('Yedeği geri yükle?', 'Masadaki harita, karakterler ve tokenlar bu dosyadakilerle değiştirilecek. Herkes yeni hali görecek.', 'Geri yükle')) return;
-    Object.keys(S.toks).forEach(id => { if (!data.toks || !data.toks[id]) Net.del('t/' + id); });
-    Object.keys(S.chars).forEach(id => { if (!data.chars[id]) Net.del('c/' + id); });
-    const bump = o => { o.v = Math.max(o.v || 0, 1) + 1000; return o; };
-    Object.entries(data.imgs || {}).forEach(([id, u]) => { if (typeof u === 'string' && u.startsWith('data:image/')) { S.imgs[id] = u; IDB.set('img:' + id, u); App.publishImg(id); } });
-    S.toks = {}; Object.values(data.toks || {}).forEach(t => { if (t && t.id) { S.toks[t.id] = bump(t); Net.pub('t/' + t.id, t); } });
-    S.chars = {}; Object.values(data.chars || {}).forEach(c => { if (c && c.id) { S.chars[c.id] = bump(fixChar(c)); Net.pub('c/' + c.id, c); } });
-    S.meta = bump(Object.assign({ grid: { on: true, size: 70, ox: 0, oy: 0 } }, data.meta || {})); Net.pub('m', S.meta);
-    S.init = bump(Object.assign({ list: [], turn: 0, round: 1 }, data.init || {})); Net.pub('init', S.init);
+    const okId = id => typeof id === 'string' && ID_RE.test(id);
+    Object.keys(S.toks).forEach(id => { if (!data.toks || !data.toks[id]) kill('t/' + id, S.toks[id]); });
+    Object.keys(S.chars).forEach(id => { if (!data.chars[id]) kill('c/' + id, S.chars[id]); });
+    // Yeni sürüm numarası, masadaki her şeyden büyük olsun ki herkes yedeği kabul etsin.
+    const bump = (o, path, cur) => { o.v = Math.max(o.v || 0, (cur && cur.v) || 0, S.dead[path] || 0, 1) + 1000; delete S.dead[path]; return o; };
+    Object.entries(data.imgs || {}).forEach(([id, u]) => { if (okId(id) && IMG_RE.test(u)) { S.imgs[id] = u; IDB.set('img:' + id, u); App.publishImg(id); } });
+    const oldT = S.toks, oldC = S.chars;
+    S.toks = {}; Object.values(data.toks || {}).forEach(t => { if (t && okId(t.id)) { S.toks[t.id] = bump(t, 't/' + t.id, oldT[t.id]); Net.pub('t/' + t.id, t); } });
+    S.chars = {}; Object.values(data.chars || {}).forEach(c => { if (c && okId(c.id)) { S.chars[c.id] = bump(fixChar(c), 'c/' + c.id, oldC[c.id]); Net.pub('c/' + c.id, c); } });
+    S.meta = bump(Object.assign({ grid: { on: true, size: 70, ox: 0, oy: 0 } }, data.meta || {}), 'm', S.meta); Net.pub('m', S.meta);
+    S.init = bump(Object.assign({ list: [], turn: 0, round: 1 }, data.init || {}), 'init', S.init); if (!Array.isArray(S.init.list)) S.init.list = []; Net.pub('init', S.init);
     if (Array.isArray(data.log)) mergeLog(data.log);
     App.save(); App.render(); App.toast('Yedek geri yüklendi.');
   }
@@ -441,8 +469,8 @@
   App.fixChar = fixChar;
   async function resetTable() {
     if (!await App.confirm('Masayı sıfırla?', 'Harita, tüm tokenlar, karakterler ve sıra silinecek. Geri almak için önce "Yedeği indir" ile yedek al.', 'Her şeyi sil')) return;
-    Object.keys(S.toks).forEach(id => Net.del('t/' + id));
-    Object.keys(S.chars).forEach(id => Net.del('c/' + id));
+    Object.keys(S.toks).forEach(id => kill('t/' + id, S.toks[id]));
+    Object.keys(S.chars).forEach(id => kill('c/' + id, S.chars[id]));
     if (S.meta.map && S.meta.map.img) App.deleteImg(S.meta.map.img);
     S.toks = {}; S.chars = {}; S.log = [];
     App.setMeta({ v: S.meta.v, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' }, true);
@@ -461,8 +489,9 @@
     const c = App.Board ? App.Board.viewCenterCell() : { x: 2, y: 2 };
     const size = +f('npcsize').value || 1;
     for (let i = 0; i < n; i++) {
+      const at = App.Board ? App.Board.freeCell(Math.round(c.x), Math.round(c.y), size) : { x: c.x + i, y: c.y };
       const t = {
-        id: uid('t'), kind: 'npc', name: n > 1 ? name + ' ' + (i + 1) : name, x: Math.round(c.x) + (i % 4) * size, y: Math.round(c.y) + Math.floor(i / 4) * size, size,
+        id: uid('t'), kind: 'npc', name: n > 1 ? name + ' ' + (i + 1) : name, x: at.x, y: at.y, size,
         hp, maxHp: hp, ac: +f('npcac').value || 10, init: +f('npcinit').value || 0, hideHp: f('npchide').checked,
         atk: { b: +f('npcatk').value || 0, dmg: (f('npcdmg').value || '1d6').trim() }, img, color: '#7a2a24', cond: []
       };
@@ -662,7 +691,7 @@
     if (!h) return showLanding();
     S.room = h.room; S.broker = h.broker;
     const cached = await IDB.get('room:' + S.room);
-    if (cached) { Object.assign(S, { meta: cached.meta || S.meta, toks: cached.toks || {}, chars: cached.chars || {}, init: cached.init || S.init, log: cached.log || [] }); }
+    if (cached) { Object.assign(S, { meta: cached.meta || S.meta, toks: cached.toks || {}, chars: cached.chars || {}, init: cached.init || S.init, log: cached.log || [], dead: cached.dead || {} }); }
     const pid = pidGet();
     let me = null; try { me = JSON.parse(localStorage.getItem(NS + 'dm.me.' + S.room) || 'null'); } catch (e) { }
     Net.connect(S.room, S.broker, pid, {
