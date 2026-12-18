@@ -475,6 +475,8 @@
         <label class="range">Kaydır (dikey) <input type="range" min="0" max="${g.size || 70}" value="${g.oy || 0}" data-act="gridoy"><b>${g.oy || 0}</b></label>
         <p class="muted small">İpucu: Haritadaki kareler çizgilerle örtüşsün diye kare boyunu ve kaydırmayı ayarla.</p>
       </section>
+      <section class="card" data-sec="music"></section>
+      <section class="card" data-sec="maps"></section>
       <section class="card" data-sec="bestiary"></section>
       <section class="card" data-sec="npc">
         <details class="npc-own"><summary><b>Kendi canavarını yaz</b> <span class="muted small">(listede olmayan bir NPC için)</span></summary>

@@ -186,6 +186,46 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     return (r.hp.cur === max - 12 && r.slots[1] === 1) || ('HP ' + r.hp.cur + ' (beklenen ' + (max - 12) + '), slot ' + JSON.stringify(r.slots));
   });
 
+  // ---- Hazır canavarlar, haritalar, müzik ----
+  await test('Hazır canavar eklenir, adlar sırayla devam eder', async () => {
+    const before = Object.values(G.App.S.toks).filter(t => t.mon === 'goblin').length;
+    G.App.Bestiary.add('goblin', 2, false, true); await sleep(50);
+    G.App.Bestiary.add('goblin', 1, false, true); await sleep(50);
+    const gs = Object.values(G.App.S.toks).filter(t => t.mon === 'goblin');
+    const names = gs.map(t => t.name).sort();
+    const g = gs[0];
+    if (gs.length !== before + 3) return 'goblin sayısı ' + gs.length;
+    if (new Set(names).size !== names.length) return 'aynı ad iki kez: ' + names.join(', ');
+    return (g.maxHp > 0 && g.ac > 0 && g.hideHp === true && !!g.atk && g.atk.b > 0) || 'eksik alan: ' + JSON.stringify(g);
+  });
+  await test('Ağdan gelen tuhaf canavar adı çökertmez', async () => {
+    return G.App.getMon('__proto__') === null && G.App.monsterActions({ mon: 'constructor' }) === '' || 'güvensiz anahtar kabul edildi';
+  });
+  await test('Bütün hazır haritalar hatasız çizilir ve aynı tohum aynı haritayı verir', async () => {
+    const M = G.App.Maps;
+    for (const [n, type, v, seed] of M.PRESETS) { const cv = M.render(type, v, seed, 6); if (!cv || !cv.width) return n + ' çizilmedi'; }
+    const a = M.render('dungeon', '', 11, 6).toDataURL(), b = M.render('dungeon', '', 11, 6).toDataURL(), c = M.render('dungeon', '', 12, 6).toDataURL();
+    return (a === b && a !== c) || 'tohum tutarsız';
+  });
+  await test('Haritaya koyunca kare boyu haritaya göre ayarlanır', async () => {
+    G.App.Maps.place('camp', '', 33, 'Haydut kampı'); await sleep(80);
+    const m = G.App.S.meta;
+    return (m.map && m.map.img && G.App.S.imgs[m.map.img] && m.grid.size === 64 && m.map.w === 26 * 64) || JSON.stringify({ grid: m.grid, w: m.map && m.map.w });
+  });
+  await test('Müzik yalnızca GM\'de; YouTube dışı link kabul edilmez', async () => {
+    const M = G.App.Music;
+    if (M.parseId('https://youtu.be/KecVJnJcSI4?t=3') !== 'KecVJnJcSI4') return 'youtu.be okunmadı';
+    if (M.parseId('https://evil.example/watch?v=KecVJnJcSI4') !== null) return 'başka site kabul edildi';
+    if (M.parseId('"><img src=x>') !== null) return 'tuhaf metin kabul edildi';
+    P.App.Music.play('KecVJnJcSI4', 'x'); await sleep(30);
+    if (P.document.querySelector('#musicdock iframe')) return 'oyuncuda oynatıcı açıldı';
+    if (P.document.querySelector('[data-sec="music"]')) return 'oyuncuda müzik bölümü var';
+    G.App.Music.play('KecVJnJcSI4', 'Taverna'); await sleep(30);
+    const ok = !!G.document.querySelector('#musicdock iframe[src*="youtube-nocookie.com/embed/KecVJnJcSI4"]');
+    G.App.Music.stop();
+    return ok || 'GM\'de oynatıcı açılmadı';
+  });
+
   const pass = results.filter(r => r.ok).length;
   document.title = (pass === results.length ? 'PASS ' : 'FAIL ') + pass + '/' + results.length;
   const sum = document.createElement('p'); sum.innerHTML = '<b>' + document.title + '</b>'; out.after(sum);

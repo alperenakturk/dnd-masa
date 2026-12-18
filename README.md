@@ -8,6 +8,9 @@ Hesap, şifre, kurulum yok. Telefonda ve bilgisayarda çalışır.
 ## Ne yapar?
 
 - **Karakter oluşturma:** sınıf, tür, geçmiş, seviye 1–3. Can, zırh, saldırılar, büyüler ve slotlar otomatik hesaplanır. Her seçeneğin yanında kısa Türkçe açıklama var.
+- **Hazır haritalar (23 tane):** zindan, mağara, orman, bataklık, taverna, köy, mezarlık, kale, gemi, nehir, tapınak, kamp… Site kendisi çizer, kareler otomatik oturur. Beğenmezsen "Başka çeşit" ile aynı türden yenisini çizdirirsin.
+- **Hazır canavarlar (70 yaratık, SRD):** resimli; can, AC, saldırılar ve özellikler hazır. GM kaç tane istediğini seçip haritaya ekler; token panelinden saldırıları tek dokunuşla atar.
+- **Müzik ve ortam sesi (yalnızca GM):** 16 sahne (taverna, savaş, büyük düşman, korku, yağmur…), her birinde 4 parça. YouTube oynatıcısında döngüde çalar; oyunculara bir şey gitmez. GM kendi YouTube linklerini de ekleyebilir.
 - **Ortak harita:** GM harita yükler, herkes aynı anda görür. Kareler aç/kapa, kare boyu ve kaydırma ayarı. Tokenları sürükle. Çift dokunma = herkese işaret (ping).
 - **Avatar:** fotoğraf yükle ya da basit çizim avatar oluştur (tür seçimine uygun: elf kulağı, tiefling boynuzu, ork dişi…).
 - **Zar:** d4–d100, avantaj/dezavantaj, herkesin gördüğü atış geçmişi. GM gizli atabilir.
@@ -20,10 +23,11 @@ Hesap, şifre, kurulum yok. Telefonda ve bilgisayarda çalışır.
 **GM (oyunu yöneten):**
 1. Bilgisayarda https://alperenakturk.github.io/dnd-masa/ adresini aç, **Yeni masa kur**'a bas, adını yaz, **GM'im**'e bas.
 2. Sağdaki **Masa** sekmesinde davet linki ve karekod var. Linki gruba at ya da oyuncular karekodu telefonla okutsun.
-3. Aynı sekmeden haritayı yükle, kare boyunu haritadaki karelere göre ayarla.
-4. Canavarları **Canavar / NPC ekle** ile koy (isim, can, AC, saldırı). İstersen resimle ekle.
-5. Savaş başlayınca **Sıra** sekmesinde **Haritadakiler için at**, sonra her tur **Sıradaki**.
-6. Oyun bitince **Masa** sekmesinde **Yedeği indir**. Sonraki oyunda **Yedeği geri yükle**.
+3. Aynı sekmede **Hazır haritalar**'dan birine dokun, **Haritaya koy**. Kendi haritanı yüklersen kare boyunu haritadaki karelere göre ayarla.
+4. **Hazır canavarlar**'dan canavar seç, kaç tane istediğini yaz, **Haritaya ekle**. Listede yoksa **Kendi canavarını yaz** ile isim, can, AC ve saldırı gir.
+5. Ortam için **Müzik ve ortam sesi**'nden bir sahne ve parça seç. Ses senin cihazından çıkar; masada hoparlöre bağla.
+6. Savaş başlayınca **Sıra** sekmesinde **Haritadakiler için at**, sonra her tur **Sıradaki**.
+7. Oyun bitince **Masa** sekmesinde **Yedeği indir**. Sonraki oyunda **Yedeği geri yükle**.
 
 **Oyuncu:**
 1. Linki aç, adını yaz, **Oyuncuyum**'a bas.
@@ -43,6 +47,12 @@ Hesap, şifre, kurulum yok. Telefonda ve bilgisayarda çalışır.
 ## Lisans ve atıf
 
 This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Hazır canavarların değerleri SRD 5.1 ve SRD 5.2'den alındı (ikisi de Creative Commons Attribution 4.0).
+
+Canavar resimleri [game-icons.net](https://game-icons.net) ikonlarıdır (Lorc, Delapouite, Caro Asercion, Carl Olsen, Cathelineau, DarkZaitzev), Creative Commons Attribution 3.0 lisansıyla.
+
+Müzik listesindeki videolar sahiplerinin YouTube kanallarındadır (Michael Ghelfi Studios, Bardify, Sword Coast Soundscapes, Francis Bonin); site yalnızca YouTube'un kendi oynatıcısını gösterir, ses indirmez ya da kopyalamaz. Hazır haritalar sitenin kendi kodu tarafından çizilir.
 
 Kural açıklamaları SRD 5.2'den kısaltılıp kendi cümlelerimizle Türkçeleştirildi. Bu site resmî bir Wizards of the Coast ürünü değildir.
 
