@@ -9,7 +9,7 @@
 
   // Test için: ?ns=x ile aynı tarayıcıda ayrı bir kişi gibi davranılır.
   const NS = (new URLSearchParams(location.search).get('ns') || '').replace(/[^a-z0-9]/gi, '').slice(0, 12);
-  const App = window.App = { $, $$, esc, uid, deep };
+  const App = window.App = { $, $$, esc, uid, deep, mounts: {} };
   const S = App.S = {
     room: '', broker: 0, me: null,
     meta: { v: 0, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' },
@@ -475,8 +475,9 @@
         <label class="range">Kaydır (dikey) <input type="range" min="0" max="${g.size || 70}" value="${g.oy || 0}" data-act="gridoy"><b>${g.oy || 0}</b></label>
         <p class="muted small">İpucu: Haritadaki kareler çizgilerle örtüşsün diye kare boyunu ve kaydırmayı ayarla.</p>
       </section>
+      <section class="card" data-sec="bestiary"></section>
       <section class="card" data-sec="npc">
-        <h3>Canavar / NPC ekle</h3>
+        <details class="npc-own"><summary><b>Kendi canavarını yaz</b> <span class="muted small">(listede olmayan bir NPC için)</span></summary>
         <div class="form2">
           <label>Ad<input data-f="npcname" value="Goblin" maxlength="30"></label>
           <label>HP<input data-f="npchp" type="number" value="7" min="1" max="999"></label>
@@ -488,7 +489,7 @@
           <label>Kaç tane<input data-f="npccount" type="number" value="1" min="1" max="12"></label>
         </div>
         <label class="check"><input type="checkbox" data-f="npchide" checked> HP'yi oyunculardan gizle</label>
-        <div class="btnrow"><button class="btn primary" data-act="npcadd">Haritaya ekle</button><label class="btn file">Resimle ekle<input type="file" accept="image/*" data-act="npcimg" hidden></label></div>
+        <div class="btnrow"><button class="btn primary" data-act="npcadd">Haritaya ekle</button><label class="btn file">Resimle ekle<input type="file" accept="image/*" data-act="npcimg" hidden></label></div></details>
       </section>
       <section class="card" data-sec="players">
         <h3>Masadakiler</h3>
@@ -510,12 +511,12 @@
     const old = $$('[data-sec]', el);
     if (old.length !== fresh.length || el.dataset.gmFor !== S.room) {
       el.innerHTML = html; el.dataset.gmFor = S.room;
-      $$('[data-sec]', el).forEach((o, i) => { o.dataset.html = fresh[i].innerHTML; });
+      $$('[data-sec]', el).forEach((o, i) => { o.dataset.html = fresh[i].innerHTML; if (App.mounts[o.dataset.sec]) App.mounts[o.dataset.sec](o); });
       App.drawQR($('#qr'), link); return;
     }
     fresh.forEach((n, i) => {
       const o = old[i];
-      if (o.dataset.sec === 'npc' || o.dataset.sec === 'save') return;
+      if (o.dataset.sec === 'npc' || o.dataset.sec === 'save' || App.mounts[o.dataset.sec]) return;
       if (o.dataset.html === n.innerHTML) return;
       o.innerHTML = n.innerHTML; o.dataset.html = n.innerHTML;
       if (o.dataset.sec === 'invite') App.drawQR($('#qr'), link);
@@ -909,7 +910,7 @@
   }
 
   App.logo = () => `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><polygon points="24,3 43,14 43,34 24,45 5,34 5,14" fill="none" stroke="currentColor" stroke-width="2.5"/><polygon points="24,12 35,31 13,31" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 3 L24 12 M43 14 L35 31 M5 14 L13 31 M24 45 L13 31 M24 45 L35 31" stroke="currentColor" stroke-width="1.5"/><text x="24" y="28" text-anchor="middle" font-size="9" font-family="Alegreya, serif" font-weight="700" fill="currentColor">20</text></svg>`;
-  App.footer = () => `<p class="attrib">This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; resmî bir Wizards of the Coast ürünü değildir.</p>`;
+  App.footer = () => `<p class="attrib">This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; hazır canavarlar SRD 5.1 ve 5.2'den (ikisi de CC BY 4.0) uyarlandı. Resmî bir Wizards of the Coast ürünü değildir. Canavar ikonları: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (${(window.ICON_AUTHORS || []).join(', ')}), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.</p>`;
 
   addEventListener('hashchange', () => location.reload());
   addEventListener('DOMContentLoaded', boot);

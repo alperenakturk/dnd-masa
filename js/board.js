@@ -145,7 +145,7 @@
       return { name: c.name || 'İsimsiz', img: App.avatarURL(c), color: '#c89b3c', showHp: true, hp: cur, max: o.maxHp, cond: c.cond, c, o };
     }
     const img = t.img ? App.img(t.img) : null;
-    return { name: t.name, img: img || npcSVG(t), color: t.color || '#7a2a24', showHp: App.isGM() || !t.hideHp, hp: t.hp, max: t.maxHp, cond: t.cond };
+    return { name: t.name, img: img || (t.icon && App.monIcon && App.monIcon(t.icon, t.color)) || npcSVG(t), color: t.color || '#7a2a24', showHp: App.isGM() || !t.hideHp, hp: t.hp, max: t.maxHp, cond: t.cond };
   }
   function npcSVG(t) {
     const L = (t.name || '?').trim().slice(0, 1).toLocaleUpperCase('tr');
@@ -288,7 +288,7 @@
     const canEdit = t.kind === 'pc' ? App.canEditChar(info.c) : gm;
     const cond = info.cond || [];
     const sub = t.kind === 'pc' && info.o ? esc(info.o.sp.n + ' ' + info.o.cl.n + ' ' + info.o.lvl) + ' · AC ' + info.o.ac
-      : (gm ? 'AC ' + (+t.ac || 0) + (t.cr != null ? ' · ' + esc(App.crText ? App.crText(t.cr) : t.cr) : '') : 'Canavar / NPC');
+      : (gm ? 'AC ' + (+t.ac || 0) + (t.cr != null && App.crText ? ' · Zorluk ' + esc(App.crText(+t.cr)) : '') : 'Canavar / NPC');
     // Durumlar her zaman aynı sırada, tek satırda: birine basınca ne panel büyür ne de yazılar yer değiştirir.
     const conds = Object.keys(D.CONDITIONS).map(k => `<button class="chip ${cond.includes(k) ? 'on' : ''}" data-tp="cond" data-k="${k}" aria-pressed="${cond.includes(k)}" title="${esc(D.CONDITIONS[k][1])}">${esc(D.CONDITIONS[k][0])}</button>`).join('');
     const html = `<div class="tp-head"><img src="${info.img}" alt=""><div><b>${esc(info.name)}</b><small>${sub}</small></div>
@@ -298,10 +298,10 @@
         <button class="btn dmg" data-tp="dmg">Hasar</button><button class="btn heal" data-tp="heal">İyileş</button></div>
         <div class="tp-conds" role="group" aria-label="Durumlar">${conds}</div>`
         : (cond.length ? `<p class="small muted tp-condtext">${cond.map(k => esc((D.CONDITIONS[k] || [k])[0])).join(', ')}</p>` : '')}
-      ${t.kind === 'npc' && gm && t.mon ? `<div class="tp-acts">${(App.monsterActions ? App.monsterActions(t) : '')}</div>` : ''}
+      ${t.kind === 'npc' && gm && App.getMon && App.getMon(t.mon) ? `<div class="tp-acts">${(App.monsterActions ? App.monsterActions(t) : '')}</div>` : ''}
       <div class="tp-row tp-foot">
-        ${t.kind === 'npc' && gm && !t.mon ? `<button class="btn" data-tp="npcatk">Saldır (+${t.atk ? +t.atk.b || 0 : 0}, ${esc(t.atk ? t.atk.dmg : '')})</button>` : ''}
-        ${t.kind === 'npc' && gm && t.mon ? `<button class="btn" data-tp="stat">Özellikleri</button>` : ''}
+        ${t.kind === 'npc' && gm && !(App.getMon && App.getMon(t.mon)) ? `<button class="btn" data-tp="npcatk">Saldır (+${t.atk ? +t.atk.b || 0 : 0}, ${esc(t.atk ? t.atk.dmg : '')})</button>` : ''}
+        ${t.kind === 'npc' && gm && App.getMon && App.getMon(t.mon) ? `<button class="btn" data-tp="stat">Özellikleri</button>` : ''}
         ${t.kind === 'pc' && canEdit ? `<button class="btn" data-tp="sheet">Karakter kağıdı</button>` : ''}
         ${t.kind === 'npc' && gm ? `<button class="chip ${t.hideHp ? 'on' : ''}" data-tp="hide" aria-pressed="${!!t.hideHp}" title="Açıkken oyuncular bu canavarın HP'sini görmez">HP gizli</button>` : ''}
         ${gm ? `<button class="btn" data-tp="size">Boyut: ${+t.size || 1}×</button><button class="btn danger-q" data-tp="del">Kaldır</button>` : ''}
