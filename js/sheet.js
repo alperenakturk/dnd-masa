@@ -497,7 +497,7 @@
     eqEdited = !isNew;
     step = startAt ? STEPS.findIndex(s => s[0] === startAt) : 0;
     $('#wizard').hidden = false; document.body.classList.add('wiz-open');
-    drawWizard(); W0 = JSON.stringify(W);
+    drawnStep = -1; drawWizard(); W0 = JSON.stringify(W);
   };
   function closeWizard() { $('#wizard').hidden = true; document.body.classList.remove('wiz-open'); W = null; }
   function applyClassDefaults() {
@@ -522,19 +522,27 @@
     const cur = steps[step][0];
     const o = R.compute(W);
     const el = $('#wizard');
-    el.innerHTML = `<div class="wiz">
-      <header class="wiz-top"><button class="btn ghost" data-wz="close">Kapat</button>
-        <ol class="wiz-steps">${steps.map((s, i) => `<li class="${i === step ? 'on' : i < step ? 'done' : ''}"><button data-wz="go" data-i="${i}" aria-label="${i + 1}. adım: ${s[1]}"><span>${i + 1}</span><em>${s[1]}</em></button></li>`).join('')}</ol>
-        <div class="wiz-sum"><img src="${App.avatarURL(W)}" alt=""><div><b>${esc(W.name || 'Yeni karakter')}</b><small>Sv ${o.lvl} ${esc(o.sp.n)} ${esc(o.cl.n)} · HP ${o.maxHp} · AC ${o.ac}</small></div></div></header>
-      <div class="wiz-body">${STEP_HTML[cur](o)}</div>
-      <footer class="wiz-foot">
-        ${step > 0 ? '<button class="btn" data-wz="prev">Geri</button>' : '<span></span>'}
-        ${step < steps.length - 1 ? '<button class="btn primary" data-wz="next">İleri</button>' : `<button class="btn primary" data-wz="save">${isNew ? 'Karakteri kaydet' : 'Değişiklikleri kaydet'}</button>`}
-      </footer></div>`;
-    const body = $('.wiz-body', el); body.scrollTop = 0;
-    const ol = $('.wiz-steps', el), on = $('li.on', ol);
-    if (ol && on) ol.scrollLeft += on.getBoundingClientRect().left - ol.getBoundingClientRect().left - (ol.clientWidth - on.offsetWidth) / 2;
+    // İskelet bir kez kurulur; sonra yalnızca değişen parça yenilenir. Böylece bir seçeneğe
+    // basınca sayfa en üste zıplamaz, üst şerit ve resim titremez.
+    if (!$('.wiz', el)) {
+      el.innerHTML = `<div class="wiz"><header class="wiz-top"><button class="btn ghost" data-wz="close">Kapat</button><ol class="wiz-steps"></ol><div class="wiz-sum"></div></header>
+        <div class="wiz-body"></div><footer class="wiz-foot"></footer></div>`;
+      drawnStep = -1;
+    }
+    const body = $('.wiz-body', el), ol = $('.wiz-steps', el), y = body.scrollTop, moved = drawnStep !== step;
+    setHTML(ol, steps.map((s, i) => `<li class="${i === step ? 'on' : i < step ? 'done' : ''}"><button data-wz="go" data-i="${i}" aria-label="${i + 1}. adım: ${s[1]}" ${i === step ? 'aria-current="step"' : ''}><span>${i + 1}</span><em>${s[1]}</em></button></li>`).join(''));
+    setHTML($('.wiz-sum', el), `<img src="${App.avatarURL(W)}" alt=""><div><b>${esc(W.name || 'Yeni karakter')}</b><small>Sv ${o.lvl} ${esc(o.sp.n)} ${esc(o.cl.n)} · HP ${o.maxHp} · AC ${o.ac}</small></div>`);
+    setHTML(body, STEP_HTML[cur](o));
+    setHTML($('.wiz-foot', el), `${step > 0 ? '<button class="btn" data-wz="prev">Geri</button>' : '<span></span>'}
+        ${step < steps.length - 1 ? '<button class="btn primary" data-wz="next">İleri</button>' : `<button class="btn primary" data-wz="save">${isNew ? 'Karakteri kaydet' : 'Değişiklikleri kaydet'}</button>`}`);
+    body.scrollTop = moved ? 0 : y;
+    const on = $('li.on', ol);
+    if (moved && on) ol.scrollLeft += on.getBoundingClientRect().left - ol.getBoundingClientRect().left - (ol.clientWidth - on.offsetWidth) / 2;
+    drawnStep = step;
   }
+  let drawnStep = -1;
+  const lastHTML = new WeakMap();
+  function setHTML(node, html) { if (lastHTML.get(node) !== html) { node.innerHTML = html; lastHTML.set(node, html); } }
   function card(group, val, on, title, desc, extra) {
     return `<button class="opt ${on ? 'on' : ''}" data-wz="set" data-g="${group}" data-v="${esc(val)}" aria-pressed="${on}"><b>${title}</b>${extra ? `<span class="opt-x">${extra}</span>` : ''}<p>${esc(desc)}</p></button>`;
   }

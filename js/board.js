@@ -37,7 +37,6 @@
     addEventListener('resize', () => B.resize());
     if (window.ResizeObserver) new ResizeObserver(() => B.resize()).observe(vp);
     panel.addEventListener('click', onPanelClick);
-    panel.addEventListener('change', onPanelChange);
     panel.addEventListener('focusout', () => setTimeout(() => { if (panelPending && !panel.contains(document.activeElement)) renderPanel(); }, 50));
   };
   // Telefon döndürülünce / pencere boyu değişince ortadaki nokta ortada kalsın (kendi tokenın kaybolmasın).
@@ -276,37 +275,49 @@
 
   // ---------- Token paneli ----------
   function select(id) { selected = selected === id ? null : id; B.render(); }
+  let panelHTML = '';
   function renderPanel() {
     if (!panel) return;
     const t = selected && S.toks[selected];
-    if (!t) { panel.hidden = true; panel.dataset.tok = ''; return; }
+    if (!t) { panel.hidden = true; panel.dataset.tok = ''; panelHTML = ''; return; }
     // Miktar yazılırken gelen mesajlar kutuyu silmesin ve klavyeyi kapatmasın.
     if (panel.dataset.tok === t.id && panel.contains(document.activeElement) && document.activeElement.matches('input')) { panelPending = true; return; }
     panelPending = false;
-    const same = panel.dataset.tok === t.id;
-    const keepAmt = same ? (($('[data-tp="amt"]', panel) || {}).value || '') : '';
-    const keepCond = same && !!($('.tp-cond', panel) || {}).open;
     const info = tokInfo(t);
     const gm = App.isGM();
     const canEdit = t.kind === 'pc' ? App.canEditChar(info.c) : gm;
-    const conds = Object.keys(D.CONDITIONS);
-    panel.hidden = false;
-    panel.innerHTML = `<div class="tp-head"><img src="${info.img}" alt=""><div><b>${esc(info.name)}</b>
-        <small>${t.kind === 'pc' && info.o ? esc(info.o.sp.n + ' ' + info.o.cl.n + ' ' + info.o.lvl) + ' · AC ' + info.o.ac : (gm ? 'AC ' + (+t.ac || 0) : 'Canavar / NPC')}</small></div>
+    const cond = info.cond || [];
+    const sub = t.kind === 'pc' && info.o ? esc(info.o.sp.n + ' ' + info.o.cl.n + ' ' + info.o.lvl) + ' · AC ' + info.o.ac
+      : (gm ? 'AC ' + (+t.ac || 0) + (t.cr != null ? ' · ' + esc(App.crText ? App.crText(t.cr) : t.cr) : '') : 'Canavar / NPC');
+    // Durumlar her zaman aynı sırada, tek satırda: birine basınca ne panel büyür ne de yazılar yer değiştirir.
+    const conds = Object.keys(D.CONDITIONS).map(k => `<button class="chip ${cond.includes(k) ? 'on' : ''}" data-tp="cond" data-k="${k}" aria-pressed="${cond.includes(k)}" title="${esc(D.CONDITIONS[k][1])}">${esc(D.CONDITIONS[k][0])}</button>`).join('');
+    const html = `<div class="tp-head"><img src="${info.img}" alt=""><div><b>${esc(info.name)}</b><small>${sub}</small></div>
         <button class="icon" data-tp="close" aria-label="Kapat">✕</button></div>
       ${info.showHp ? `<div class="tp-hp">${App.hpBar(info.hp, info.max)}</div>` : ''}
-      ${canEdit ? `<div class="tp-row"><input type="number" inputmode="numeric" min="0" max="999" value="" placeholder="Miktar" data-tp="amt" aria-label="Miktar">
-        <button class="btn dmg" data-tp="dmg">Hasar</button><button class="btn heal" data-tp="heal">İyileş</button></div>` : ''}
-      ${t.kind === 'npc' && gm ? `<div class="tp-row"><button class="btn" data-tp="npcatk">Saldır (+${t.atk ? +t.atk.b || 0 : 0}, ${esc(t.atk ? t.atk.dmg : '')})</button>
-        <label class="check"><input type="checkbox" data-tp="hide" ${t.hideHp ? 'checked' : ''}> HP gizli</label></div>` : ''}
-      ${canEdit ? `<details class="tp-cond"><summary>Durumlar${(info.cond || []).length ? ': ' + info.cond.map(k => (D.CONDITIONS[k] || [k])[0]).join(', ') : ''}</summary><div class="chips">${conds.map(k => `<button class="chip ${(info.cond || []).includes(k) ? 'on' : ''}" data-tp="cond" data-k="${k}" title="${esc(D.CONDITIONS[k][1])}">${esc(D.CONDITIONS[k][0])}</button>`).join('')}</div></details>` : ''}
-      <div class="tp-row end">
+      ${canEdit ? `<div class="tp-row tp-amt"><input type="number" inputmode="numeric" min="0" max="999" value="" placeholder="Miktar" data-tp="amt" aria-label="Miktar">
+        <button class="btn dmg" data-tp="dmg">Hasar</button><button class="btn heal" data-tp="heal">İyileş</button></div>
+        <div class="tp-conds" role="group" aria-label="Durumlar">${conds}</div>`
+        : (cond.length ? `<p class="small muted tp-condtext">${cond.map(k => esc((D.CONDITIONS[k] || [k])[0])).join(', ')}</p>` : '')}
+      ${t.kind === 'npc' && gm && t.mon ? `<div class="tp-acts">${(App.monsterActions ? App.monsterActions(t) : '')}</div>` : ''}
+      <div class="tp-row tp-foot">
+        ${t.kind === 'npc' && gm && !t.mon ? `<button class="btn" data-tp="npcatk">Saldır (+${t.atk ? +t.atk.b || 0 : 0}, ${esc(t.atk ? t.atk.dmg : '')})</button>` : ''}
+        ${t.kind === 'npc' && gm && t.mon ? `<button class="btn" data-tp="stat">Özellikleri</button>` : ''}
         ${t.kind === 'pc' && canEdit ? `<button class="btn" data-tp="sheet">Karakter kağıdı</button>` : ''}
-        ${gm ? `<button class="btn" data-tp="size">Boyut: ${+t.size || 1}×</button><button class="btn danger-q" data-tp="del">Haritadan kaldır</button>` : ''}
+        ${t.kind === 'npc' && gm ? `<button class="chip ${t.hideHp ? 'on' : ''}" data-tp="hide" aria-pressed="${!!t.hideHp}" title="Açıkken oyuncular bu canavarın HP'sini görmez">HP gizli</button>` : ''}
+        ${gm ? `<button class="btn" data-tp="size">Boyut: ${+t.size || 1}×</button><button class="btn danger-q" data-tp="del">Kaldır</button>` : ''}
       </div>`;
+    const same = panel.dataset.tok === t.id;
+    if (same && html === panelHTML) return;
+    const keepAmt = same ? (($('[data-tp="amt"]', panel) || {}).value || '') : '';
+    const keepX = same ? (($('.tp-conds', panel) || {}).scrollLeft || 0) : 0, keepY = same ? panel.scrollTop : 0;
+    const opening = panel.hidden || !same;
+    panel.hidden = false;
+    panel.innerHTML = html; panelHTML = html;
     panel.dataset.tok = t.id;
     if (keepAmt) { const a = $('[data-tp="amt"]', panel); if (a) a.value = keepAmt; }
-    if (keepCond) { const d = $('.tp-cond', panel); if (d) d.open = true; }
+    const cr = $('.tp-conds', panel); if (cr) cr.scrollLeft = keepX;
+    panel.scrollTop = keepY;
+    if (opening) { panel.classList.remove('in'); void panel.offsetWidth; panel.classList.add('in'); }
   }
   async function onPanelClick(e) {
     const b = e.target.closest('[data-tp]'); if (!b) return;
@@ -332,16 +343,13 @@
       const k = b.dataset.k;
       if (t.kind === 'pc') { const c = deep(S.chars[t.charId]); c.cond = c.cond.includes(k) ? c.cond.filter(x => x !== k) : c.cond.concat(k); App.setChar(c); }
       else { const nt = deep(t); nt.cond = (nt.cond || []).includes(k) ? nt.cond.filter(x => x !== k) : (nt.cond || []).concat(k); App.setTok(nt); }
-      setTimeout(() => { const d = $('.tp-cond', panel); if (d) d.open = true; }, 40);
       return;
     }
     if (a === 'sheet') { S.ui.charId = t.charId; App.showTab('sheet'); App.render(); return; }
+    if (a === 'hide') { const nt = deep(t); nt.hideHp = !nt.hideHp; App.setTok(nt); return; }
+    if (a === 'stat') { App.showMonster && App.showMonster(t.mon); return; }
+    if (a === 'mact') { App.monsterRoll && App.monsterRoll(t, +b.dataset.i); return; }
     if (a === 'size') { const nt = deep(t); nt.size = ((nt.size || 1) % 3) + 1; App.setTok(nt); return; }
     if (a === 'del') { selected = null; App.delTok(t.id); return; }
-  }
-  function onPanelChange(e) {
-    const b = e.target.closest('[data-tp="hide"]'); if (!b) return;
-    const t = S.toks[selected]; if (!t) return;
-    const nt = deep(t); nt.hideHp = b.checked; App.setTok(nt);
   }
 })();
