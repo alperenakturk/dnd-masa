@@ -212,6 +212,12 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     const m = G.App.S.meta;
     return (m.map && m.map.img && G.App.S.imgs[m.map.img] && m.grid.size === 64 && m.map.w === 26 * 64) || JSON.stringify({ grid: m.grid, w: m.map && m.map.w });
   });
+  await test('Çizilmiş harita masaya konur, kareler resimdekilerle örtüşür', async () => {
+    const f = G.App.Maps.FILES[0]; if (!f) return 'liste boş';
+    await G.App.Maps.placeFile(f); await sleep(80);
+    const m = G.App.S.meta, d = m.map && G.App.S.imgs[m.map.img];
+    return (d && d.startsWith('data:image/jpeg') && d.length < 900000 && m.grid.size === 50 && m.map.w === 2000 && m.map.name === f.name) || JSON.stringify({ grid: m.grid, w: m.map && m.map.w, len: d && d.length });
+  });
   await test('Müzik yalnızca GM\'de; YouTube dışı link kabul edilmez', async () => {
     const M = G.App.Music;
     if (M.parseId('https://youtu.be/KecVJnJcSI4?t=3') !== 'KecVJnJcSI4') return 'youtu.be okunmadı';

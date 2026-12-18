@@ -8,7 +8,7 @@ Hesap, şifre, kurulum yok. Telefonda ve bilgisayarda çalışır.
 ## Ne yapar?
 
 - **Karakter oluşturma:** sınıf, tür, geçmiş, seviye 1–3. Can, zırh, saldırılar, büyüler ve slotlar otomatik hesaplanır. Her seçeneğin yanında kısa Türkçe açıklama var.
-- **Hazır haritalar (23 tane):** zindan, mağara, orman, bataklık, taverna, köy, mezarlık, kale, gemi, nehir, tapınak, kamp… Site kendisi çizer, kareler otomatik oturur. Beğenmezsen "Başka çeşit" ile aynı türden yenisini çizdirirsin.
+- **Hazır haritalar (24 tane):** elle çizilmiş göllü bir mağara, ayrıca site kendi çizdiği 23 harita: zindan, mağara, orman, bataklık, taverna, köy, mezarlık, kale, gemi, nehir, tapınak, kamp… Site kendisi çizer, kareler otomatik oturur. Beğenmezsen "Başka çeşit" ile aynı türden yenisini çizdirirsin.
 - **Hazır canavarlar (70 yaratık, SRD):** resimli; can, AC, saldırılar ve özellikler hazır. GM kaç tane istediğini seçip haritaya ekler; token panelinden saldırıları tek dokunuşla atar.
 - **Müzik ve ortam sesi (yalnızca GM):** 16 sahne (taverna, savaş, büyük düşman, korku, yağmur…), her birinde 4 parça. YouTube oynatıcısında döngüde çalar; oyunculara bir şey gitmez. GM kendi YouTube linklerini de ekleyebilir.
 - **Ortak harita:** GM harita yükler, herkes aynı anda görür. Kareler aç/kapa, kare boyu ve kaydırma ayarı. Tokenları sürükle. Çift dokunma = herkese işaret (ping).
@@ -52,7 +52,7 @@ Hazır canavarların değerleri SRD 5.1 ve SRD 5.2'den alındı (ikisi de Creati
 
 Canavar resimleri [game-icons.net](https://game-icons.net) ikonlarıdır (Lorc, Delapouite, Caro Asercion, Carl Olsen, Cathelineau, DarkZaitzev), Creative Commons Attribution 3.0 lisansıyla.
 
-Müzik listesindeki videolar sahiplerinin YouTube kanallarındadır (Michael Ghelfi Studios, Bardify, Sword Coast Soundscapes, Francis Bonin); site yalnızca YouTube'un kendi oynatıcısını gösterir, ses indirmez ya da kopyalamaz. Hazır haritalar sitenin kendi kodu tarafından çizilir.
+Müzik listesindeki videolar sahiplerinin YouTube kanallarındadır (Michael Ghelfi Studios, Bardify, Sword Coast Soundscapes, Francis Bonin); site yalnızca YouTube'un kendi oynatıcısını gösterir, ses indirmez ya da kopyalamaz. Hazır haritaların 23'ü sitenin kendi kodu tarafından çizilir. "Göllü mağara" haritası Ferrin'in [Cavern Battlemap](https://opengameart.org/content/cavern-battlemap) çizimidir (OpenGameArt, CC0, yani herkese tamamen açık); sitede küçültülmüş JPEG olarak durur.
 
 Kural açıklamaları SRD 5.2'den kısaltılıp kendi cümlelerimizle Türkçeleştirildi. Bu site resmî bir Wizards of the Coast ürünü değildir.
 

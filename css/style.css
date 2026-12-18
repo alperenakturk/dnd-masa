@@ -527,7 +527,8 @@ dialog:has(.statblock) { width: min(560px, calc(100vw - 1.2rem)); }
 .mapcard:hover { border-color: var(--wax); }
 .mapcard img { width: 100%; height: auto; aspect-ratio: 7 / 5; object-fit: cover; border-radius: 4px; background: var(--felt-2); display: block; }
 dialog:has(.mapdlg) { width: min(760px, calc(100vw - 1.2rem)); }
-.mapprev img { width: 100%; height: auto; display: block; border-radius: var(--r-s); background: var(--felt-2); }
+.mapprev img { width: 100%; height: auto; max-height: 62vh; object-fit: contain; display: block; border-radius: var(--r-s); background: var(--felt-2); }
+.mapcard small { font-size: .74rem; font-weight: 400; }
 
 /* ---------- Müzik (yalnızca GM) ---------- */
 .muscats { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }

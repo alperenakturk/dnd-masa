@@ -446,6 +446,11 @@
     ['Korsan gemisi güvertesi', 'ship', '', 13], ['Nehir geçidi', 'river', '', 21],
     ['Terk edilmiş tapınak', 'temple', '', 9], ['Çöl harabeleri', 'temple', 'desert', 16], ['Haydut kampı', 'camp', '', 33]
   ];
+  // Elle çizilmiş, serbest lisanslı haritalar (dosya olarak gelir). cell = resimdeki bir karenin pikseli.
+  Maps.FILES = [
+    { name: 'Göllü mağara (Ferrin)', src: 'img/maps/ferrin-cavern.jpg', thumb: 'img/maps/ferrin-cavern-kucuk.jpg', w: 2000, h: 2000, cell: 50,
+      credit: 'Çizen: Ferrin (OpenGameArt), lisans CC0' }
+  ];
   Maps.TYPES = T;
   Maps.render = function (type, variant, seed, cell) {
     const t = T[type]; if (!t) return null;
@@ -475,8 +480,8 @@
   }
   App.mounts.maps = function (sec) {
     sec.innerHTML = `<h3>Hazır haritalar</h3>
-      <p class="muted small">Site kendisi çizer; her biri karelere oturur. Birine dokun, beğenmezsen "Başka çeşit" ile aynı türden yenisini çizdir.</p>
-      <div class="maplist">${Maps.PRESETS.map(([n, type], i) => `<button class="mapcard" data-map="${i}"><img alt=""${thumbs[i] ? ` src="${thumbs[i]}"` : ''} width="${T[type].w * 5}" height="${T[type].h * 5}"><span>${esc(n)}</span></button>`).join('')}</div>`;
+      <p class="muted small">İlki elle çizilmiş bir harita, ötekileri site kendisi çizer; hepsi karelere oturur. Birine dokun; site çizenlerde beğenmezsen "Başka çeşit" ile aynı türden yenisini çizdir.</p>
+      <div class="maplist">${Maps.FILES.map((f, i) => `<button class="mapcard" data-mapfile="${i}"><img alt="" src="${f.thumb}" width="200" height="200" loading="lazy"><span>${esc(f.name)}</span><small class="muted">Çizilmiş harita</small></button>`).join('')}${Maps.PRESETS.map(([n, type], i) => `<button class="mapcard" data-map="${i}"><img alt=""${thumbs[i] ? ` src="${thumbs[i]}"` : ''} width="${T[type].w * 5}" height="${T[type].h * 5}"><span>${esc(n)}</span></button>`).join('')}</div>`;
     const cards = $$('.mapcard', sec).filter(c => !thumbs[+c.dataset.map]);
     if (window.IntersectionObserver) { const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); queueThumb(e.target); } })); cards.forEach(c => io.observe(c)); }
     else cards.forEach(queueThumb);
@@ -506,7 +511,31 @@
     App.setMeta(m); if (old) App.deleteImg(old);
     App.toast((name || 'Harita') + ' masaya kondu; herkes görüyor.'); App.showTab('board'); App.Board && App.Board.fit(true);
   }
+  async function openFile(i) {
+    const f = Maps.FILES[i]; if (!f) return;
+    const n = Math.round(f.w / f.cell), k = Math.round(f.h / f.cell);
+    const done = App.dialog(`<form method="dialog" class="dlg mapdlg"><h3>${esc(f.name)}</h3>
+      <div class="mapprev"><img alt="Harita önizlemesi" src="${f.src}" width="${f.w}" height="${f.h}"></div>
+      <p class="muted small">${n} × ${k} kare (her kare 1,5 m). ${esc(f.credit)}. Haritaya konunca herkesin ekranına gider; kare çizgileri resimdekilerle örtüşür.</p>
+      <div class="btnrow end"><button value="no" class="btn" formnovalidate>Vazgeç</button><button value="yes" class="btn primary">Haritaya koy</button></div></form>`);
+    if (await done !== 'yes') return;
+    try { await placeFile(f); } catch (e) { App.toast('Harita yüklenemedi. İnternet bağlantını kontrol edip tekrar dene.'); }
+  }
+  Maps.placeFile = placeFile;
+  async function placeFile(f) {
+    const r = await fetch(f.src); if (!r.ok) throw new Error('yok');
+    const blob = await r.blob();
+    const url = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+    if (!/^data:image\/jpeg;base64,/.test(url)) throw new Error('resim değil');
+    const m = App.deep(S.meta); const old = m.map && m.map.img;
+    m.map = { img: App.addImg(url), w: f.w, h: f.h, name: f.name };
+    m.grid = { on: true, size: f.cell, ox: 0, oy: 0 };
+    App.setMeta(m); if (old) App.deleteImg(old);
+    App.toast(f.name + ' masaya kondu; herkes görüyor.'); App.showTab('board'); App.Board && App.Board.fit(true);
+  }
   document.addEventListener('click', e => {
-    const m = e.target.closest('[data-map]'); if (m && App.isGM()) openMap(+m.dataset.map);
+    if (!App.isGM()) return;
+    const m = e.target.closest('[data-map]'); if (m) return openMap(+m.dataset.map);
+    const f = e.target.closest('[data-mapfile]'); if (f) openFile(+f.dataset.mapfile);
   });
 })();
