@@ -5,7 +5,7 @@
   const S = App.S;
   const B = App.Board = {};
   const view = { x: 0, y: 0, z: 1, fitted: false };
-  let vp, world, mapImg, grid, toksEl, pingsEl, panel;
+  let vp, world, mapImg, grid, toksEl, pingsEl, panel, panelPending = false;
   let selected = null, lastMap = undefined;
 
   function G() { return Object.assign({ on: true, size: 70, ox: 0, oy: 0 }, S.meta.grid || {}); }
@@ -35,10 +35,20 @@
     });
     bindPointer();
     addEventListener('resize', () => B.resize());
+    if (window.ResizeObserver) new ResizeObserver(() => B.resize()).observe(vp);
     panel.addEventListener('click', onPanelClick);
     panel.addEventListener('change', onPanelChange);
+    panel.addEventListener('focusout', () => setTimeout(() => { if (panelPending && !panel.contains(document.activeElement)) renderPanel(); }, 50));
   };
-  B.resize = function () { if (vp && !view.fitted && vp.clientWidth) B.fit(); apply(); };
+  // Telefon döndürülünce / pencere boyu değişince ortadaki nokta ortada kalsın (kendi tokenın kaybolmasın).
+  let lastW = 0, lastH = 0;
+  B.resize = function () {
+    if (!vp || !vp.clientWidth) return;
+    const w = vp.clientWidth, h = vp.clientHeight;
+    if (!view.fitted) B.fit();
+    else if (lastW && (w !== lastW || h !== lastH)) { view.x += (w - lastW) / 2; view.y += (h - lastH) / 2; }
+    lastW = w; lastH = h; apply();
+  };
   // whole: tüm haritayı göster. Aksi halde telefonda kareler çok küçük kalmasın diye kendi tokenına yakınlaş.
   B.fit = function (whole) {
     if (!vp || !vp.clientWidth) return;
@@ -54,7 +64,7 @@
       view.z = Math.max(0.05, Math.min(3, z));
       view.x = (vp.clientWidth - ws.w * view.z) / 2; view.y = (vp.clientHeight - ws.h * view.z) / 2;
     }
-    view.fitted = true; apply();
+    view.fitted = true; lastW = vp.clientWidth; lastH = vp.clientHeight; apply();
   };
   function apply() { if (world) { world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; world.style.setProperty("--gl", Math.max(1, 1.2 / view.z).toFixed(2) + "px"); } }
   function zoomAt(cx, cy, f) {
@@ -149,6 +159,7 @@
     const pts = new Map(); let mode = null, drag = null, pinch = null, lastTap = 0, lastTapPos = null, pubT = 0;
     vp.addEventListener('pointerdown', e => {
       if (e.button > 0) return;
+      if (e.isPrimary) pts.clear(); // kaybolmuş eski dokunuşları unut
       vp.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2) {
@@ -222,7 +233,8 @@
       const r = vp.getBoundingClientRect();
       zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89);
     }, { passive: false });
-    function cancelDrag() { if (drag && drag.el) { drag.el.classList.remove('drag'); B.render(); } }
+    // Sürükleme yarıda kesilirse token yarım karede kalmasın: bulunduğu yere oturt.
+    function cancelDrag() { if (drag && drag.el) { drag.el.classList.remove('drag'); if (drag.can && drag.moved) publishPos(drag, parseFloat(drag.el.style.left), parseFloat(drag.el.style.top), true); B.render(); } }
   }
   function publishPos(drag, px, py, final) {
     const g = G(); const t = S.toks[drag.id]; if (!t) return;
@@ -267,25 +279,34 @@
   function renderPanel() {
     if (!panel) return;
     const t = selected && S.toks[selected];
-    if (!t) { panel.hidden = true; return; }
+    if (!t) { panel.hidden = true; panel.dataset.tok = ''; return; }
+    // Miktar yazılırken gelen mesajlar kutuyu silmesin ve klavyeyi kapatmasın.
+    if (panel.dataset.tok === t.id && panel.contains(document.activeElement) && document.activeElement.matches('input')) { panelPending = true; return; }
+    panelPending = false;
+    const same = panel.dataset.tok === t.id;
+    const keepAmt = same ? (($('[data-tp="amt"]', panel) || {}).value || '') : '';
+    const keepCond = same && !!($('.tp-cond', panel) || {}).open;
     const info = tokInfo(t);
     const gm = App.isGM();
     const canEdit = t.kind === 'pc' ? App.canEditChar(info.c) : gm;
     const conds = Object.keys(D.CONDITIONS);
     panel.hidden = false;
     panel.innerHTML = `<div class="tp-head"><img src="${info.img}" alt=""><div><b>${esc(info.name)}</b>
-        <small>${t.kind === 'pc' && info.o ? esc(info.o.sp.n + ' ' + info.o.cl.n + ' ' + info.o.lvl) + ' · AC ' + info.o.ac : (gm ? 'AC ' + t.ac : 'Canavar / NPC')}</small></div>
+        <small>${t.kind === 'pc' && info.o ? esc(info.o.sp.n + ' ' + info.o.cl.n + ' ' + info.o.lvl) + ' · AC ' + info.o.ac : (gm ? 'AC ' + (+t.ac || 0) : 'Canavar / NPC')}</small></div>
         <button class="icon" data-tp="close" aria-label="Kapat">✕</button></div>
       ${info.showHp ? `<div class="tp-hp">${App.hpBar(info.hp, info.max)}</div>` : ''}
       ${canEdit ? `<div class="tp-row"><input type="number" inputmode="numeric" min="0" max="999" value="" placeholder="Miktar" data-tp="amt" aria-label="Miktar">
         <button class="btn dmg" data-tp="dmg">Hasar</button><button class="btn heal" data-tp="heal">İyileş</button></div>` : ''}
-      ${t.kind === 'npc' && gm ? `<div class="tp-row"><button class="btn" data-tp="npcatk">Saldır (+${t.atk ? t.atk.b : 0}, ${esc(t.atk ? t.atk.dmg : '')})</button>
+      ${t.kind === 'npc' && gm ? `<div class="tp-row"><button class="btn" data-tp="npcatk">Saldır (+${t.atk ? +t.atk.b || 0 : 0}, ${esc(t.atk ? t.atk.dmg : '')})</button>
         <label class="check"><input type="checkbox" data-tp="hide" ${t.hideHp ? 'checked' : ''}> HP gizli</label></div>` : ''}
       ${canEdit ? `<details class="tp-cond"><summary>Durumlar${(info.cond || []).length ? ': ' + info.cond.map(k => (D.CONDITIONS[k] || [k])[0]).join(', ') : ''}</summary><div class="chips">${conds.map(k => `<button class="chip ${(info.cond || []).includes(k) ? 'on' : ''}" data-tp="cond" data-k="${k}" title="${esc(D.CONDITIONS[k][1])}">${esc(D.CONDITIONS[k][0])}</button>`).join('')}</div></details>` : ''}
       <div class="tp-row end">
         ${t.kind === 'pc' && canEdit ? `<button class="btn" data-tp="sheet">Karakter kağıdı</button>` : ''}
-        ${gm ? `<button class="btn" data-tp="size">Boyut: ${t.size || 1}×</button><button class="btn danger-q" data-tp="del">Haritadan kaldır</button>` : ''}
+        ${gm ? `<button class="btn" data-tp="size">Boyut: ${+t.size || 1}×</button><button class="btn danger-q" data-tp="del">Haritadan kaldır</button>` : ''}
       </div>`;
+    panel.dataset.tok = t.id;
+    if (keepAmt) { const a = $('[data-tp="amt"]', panel); if (a) a.value = keepAmt; }
+    if (keepCond) { const d = $('.tp-cond', panel); if (d) d.open = true; }
   }
   async function onPanelClick(e) {
     const b = e.target.closest('[data-tp]'); if (!b) return;
@@ -295,14 +316,16 @@
     if (a === 'dmg' || a === 'heal') {
       const amt = Math.abs(parseInt($('[data-tp="amt"]', panel).value, 10) || 0);
       if (!amt) { App.toast('Önce miktarı yaz.', 'err'); return; }
+      $('[data-tp="amt"]', panel).value = '';
       const d = a === 'dmg' ? -amt : amt;
       if (t.kind === 'pc') { const c = deep(S.chars[t.charId]); App.Sheet.applyHp(c, d); App.setChar(c); }
       else { const nt = deep(t); nt.hp = Math.max(0, Math.min(nt.maxHp, nt.hp + d)); App.setTok(nt); if (nt.hp === 0) App.toast(nt.name + ' düştü.'); }
       return;
     }
     if (a === 'npcatk') {
-      const line = App.d20Line('Saldırı', t.atk.b || 0);
-      const dmg = App.dmgLine('Hasar', t.atk.dmg || '1d4', {}, null, line.crit);
+      const atk = t.atk || {};
+      const line = App.d20Line('Saldırı', +atk.b || 0);
+      const dmg = App.dmgLine('Hasar', atk.dmg || '1d4', {}, null, line.crit);
       App.roll({ who: t.name, label: 'Saldırı', lines: [line, dmg], fx: 'slash' }); return;
     }
     if (a === 'cond') {

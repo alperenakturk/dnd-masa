@@ -18,16 +18,26 @@
     setStatus('connecting');
     const c = mqtt.connect(b.url, {
       clientId: 'dm_' + pid.slice(0, 10) + '_' + Math.random().toString(36).slice(2, 7),
-      keepalive: 30, reconnectPeriod: 2500, connectTimeout: 10000, clean: true,
+      keepalive: 30, reconnectPeriod: 2500, connectTimeout: 10000, clean: true, resubscribe: false,
       will: { topic: Net.base + 'p/' + pid, payload: JSON.stringify({ on: 0, pid }), qos: 1, retain: true }
     });
     Net.client = c;
+    // Bağlanınca: abone ol, sonra kendimize bir işaret mesajı yolla. İşaret geri geldiğinde
+    // sunucudaki kayıtlı son haller de gelmiş demektir; eksikleri ancak o zaman yeniden yolla.
+    let readyT = 0;
+    const ready = n => {
+      if (Net.syncN !== n) return; Net.syncN = null; clearTimeout(readyT);
+      Net.lastSync = Date.now();
+      setStatus('online');
+      handlers.onOnline && handlers.onOnline(!Net.connectedOnce);
+      Net.connectedOnce = true;
+    };
     c.on('connect', () => {
       c.subscribe(Net.base + '#', { qos: 1 }, () => {
-        Net.lastSync = Date.now();
-        setStatus('online');
-        handlers.onOnline && handlers.onOnline(!Net.connectedOnce);
-        Net.connectedOnce = true;
+        const n = Math.random().toString(36).slice(2, 10);
+        Net.syncN = n;
+        c.publish(Net.base + 'e/sync/' + n, '1', { qos: 1, retain: false });
+        readyT = setTimeout(() => ready(n), 6000);
       });
     });
     c.on('reconnect', () => setStatus('connecting'));
@@ -36,6 +46,7 @@
     c.on('error', e => { console.warn('mqtt', e && e.message); });
     c.on('message', (topic, buf) => {
       const path = topic.slice(Net.base.length);
+      if (path.startsWith('e/sync/')) { if (Net.syncN && path === 'e/sync/' + Net.syncN) ready(Net.syncN); return; }
       let data = null;
       if (buf && buf.length) {
         try { data = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { return; }
@@ -46,7 +57,8 @@
   function setStatus(s) { Net.status = s; Net.handlers.onStatus && Net.handlers.onStatus(s); }
 
   Net.pub = function (path, obj, retain) {
-    if (!Net.client) return false;
+    // Bağlantı yokken kuyruğa yazma: geri gelince uygulama eksikleri kendisi yeniden yollar.
+    if (!Net.client || !Net.client.connected) return false;
     const payload = obj === null || obj === undefined ? '' : JSON.stringify(obj);
     Net.client.publish(Net.base + path, payload, { qos: 1, retain: retain !== false });
     return Net.status === 'online';

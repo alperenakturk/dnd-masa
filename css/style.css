@@ -462,3 +462,13 @@ body.wiz-open { overflow: hidden; }
 .wiz-steps { scrollbar-width: none; } .wiz-steps::-webkit-scrollbar { display: none; }
 .field .seg { align-self: flex-start; }
 @media (min-width: 900px) { #rollcards { left: calc((100vw - var(--side)) / 2); } }
+
+/* Telefon: parmakla rahat dokunulsun, küçük yazılar okunsun */
+@media (pointer: coarse), (max-width: 600px) {
+  .pip { width: 30px; height: 30px; }
+  .pips { gap: 9px; }
+  .ab-save { min-height: 38px; font-size: .8rem; }
+  .btn.small { min-height: 40px; min-width: 52px; }
+  .stat small, .ab-n { font-size: .8rem; }
+  .tag { font-size: .8rem; }
+}

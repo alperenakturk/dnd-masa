@@ -99,7 +99,7 @@
     const ar = D.ARMOR[c.armor] || D.ARMOR.none;
     let ac; o.acNote = '';
     if (c.armor && c.armor !== 'none') {
-      const dexCap = ar[4] === null ? o.mod.dex : Math.min(ar[4], o.mod.dex);
+      const dexCap = ar[4] === null ? o.mod.dex : ar[4] === 0 ? 0 : Math.min(ar[4], o.mod.dex);
       ac = ar[3] + dexCap; o.acNote = ar[0];
     } else {
       const opts = [[10 + o.mod.dex, 'Zırhsız']];

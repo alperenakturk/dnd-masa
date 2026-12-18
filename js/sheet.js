@@ -16,7 +16,15 @@
       let dmg = -d; const tmp = +c.hp.temp || 0;
       if (tmp) { const u = Math.min(tmp, dmg); c.hp.temp = tmp - u; dmg -= u; }
       const was = cur; cur = Math.max(0, cur - dmg);
-      if (cur === 0 && was > 0) { if (!c.cond.includes('unconscious')) c.cond.push('unconscious'); App.toast((c.name || 'Karakter') + ' 0 HP: baygın. Sırası gelince ölüm kurtarma zarı atar.'); }
+      if (cur === 0 && was > 0) {
+        if (!c.cond.includes('unconscious')) c.cond.push('unconscious');
+        if (dmg - was >= o.maxHp) App.toast((c.name || 'Karakter') + ': kalan hasar en yüksek canı kadar ya da fazla. Kurala göre anında ölür (GM karar verir).', 'err');
+        else App.toast((c.name || 'Karakter') + ' 0 HP: baygın. Sırası gelince ölüm kurtarma zarı atar.');
+      } else if (was === 0 && dmg > 0) {
+        // 0 HP'deyken hasar almak bir başarısız ölüm zarı sayılır.
+        c.death = Object.assign({ s: 0, f: 0 }, c.death); c.death.f = Math.min(3, (+c.death.f || 0) + 1);
+        App.toast((c.name || 'Karakter') + ' baygınken hasar aldı: 1 başarısız ölüm zarı' + (c.death.f >= 3 ? ' (3 oldu: öldü).' : '.'), 'err');
+      }
     } else {
       cur = Math.min(o.maxHp, cur + d);
       if (cur > 0) { c.death = { s: 0, f: 0 }; c.cond = c.cond.filter(x => x !== 'unconscious'); }
@@ -57,6 +65,9 @@
     const hp = curHp(c, o);
     const onMap = Object.values(S.toks).some(t => t.charId === c.id);
     const t = c.toggles || {};
+    // Açık açıklamalar (büyü/özellik) başkasının zar atışıyla kapanmasın.
+    const keyOf = d => (d.querySelector('summary > :first-child') || d).textContent.trim().slice(0, 40);
+    const wasOpen = el.dataset.cid === c.id ? new Set($$('details[open]', el).map(keyOf)) : new Set();
     el.innerHTML = `<div class="pane-pad sheet ${ed ? '' : 'ro'}">${picker}
       <section class="sh-head">
         <img class="sh-av" src="${App.avatarURL(c)}" alt="">
@@ -73,7 +84,7 @@
       <section class="vitals">
         <div class="hpbox ${hp === 0 ? 'down' : hp <= o.maxHp / 4 ? 'low' : ''}">
           <span class="lbl">Can (HP)</span>
-          <div class="hpnum"><b>${hp}</b><span>/ ${o.maxHp}</span>${c.hp.temp ? `<em title="Geçici HP">+${c.hp.temp}</em>` : ''}</div>
+          <div class="hpnum"><b>${hp}</b><span>/ ${o.maxHp}</span>${+c.hp.temp ? `<em title="Geçici HP">+${+c.hp.temp}</em>` : ''}</div>
           ${ed ? `<div class="hpctl"><input type="number" inputmode="numeric" min="0" max="999" data-sh-in="amt" placeholder="Miktar" aria-label="HP miktarı">
             <button class="btn dmg" data-sh="dmg">Hasar</button><button class="btn heal" data-sh="heal">İyileş</button><button class="btn ghost" data-sh="temp" title="Geçici HP ver">Geçici</button></div>` : ''}
         </div>
@@ -127,6 +138,8 @@
       ${ed ? `<h3 class="sec">Dinlenme</h3><div class="btnrow"><button class="btn" data-sh="short">Kısa dinlenme (1 saat)</button><button class="btn" data-sh="long">Uzun dinlenme (8 saat)</button></div>
         <p class="muted small">Kısa: can zarı harcayıp iyileşirsin, bazı haklar dolar. Uzun: her şey dolar.</p>` : ''}
     </div>`;
+    el.dataset.cid = c.id;
+    if (wasOpen.size) $$('details', el).forEach(d => { if (wasOpen.has(keyOf(d))) d.open = true; });
     App.renderAdv();
   };
   let pending = false;
@@ -329,7 +342,7 @@
       case 'delete': if (await App.confirm('Karakteri sil?', (c.name || 'Bu karakter') + ' ve haritadaki tokenı silinecek.', 'Sil')) { App.delChar(c.id); S.ui.charId = null; } break;
       case 'owner': {
         const opts = Object.entries(S.pres).filter(([, p]) => p.name && p.role !== 'gm');
-        const v = await App.dialog(`<form method="dialog" class="dlg"><h3>Bu karakter kimin?</h3><p>Seçtiğin oyuncu bu karakteri kendi telefonundan yönetebilir.</p><div class="btnrow col">${opts.map(([pid, p]) => `<button class="btn" value="${pid}">${esc(p.name)}${p.on ? '' : ' (çevrimdışı)'}</button>`).join('')}<button class="btn" value="__npc">Kimse (NPC / GM yönetir)</button></div><div class="btnrow end"><button class="btn ghost" value="">Vazgeç</button></div></form>`);
+        const v = await App.dialog(`<form method="dialog" class="dlg"><h3>Bu karakter kimin?</h3><p>Seçtiğin oyuncu bu karakteri kendi telefonundan yönetebilir.</p><div class="btnrow col">${opts.map(([pid, p]) => `<button class="btn" value="${pid}">${esc(p.name)}${App.isOn(p) ? '' : ' (çevrimdışı)'}</button>`).join('')}<button class="btn" value="__npc">Kimse (NPC / GM yönetir)</button></div><div class="btnrow end"><button class="btn ghost" value="">Vazgeç</button></div></form>`);
         if (!v || !S.chars[c.id]) break;
         const x = deep(S.chars[c.id]); if (v === '__npc') { x.owner = null; x.ownerName = ''; x.npc = true; } else { x.owner = v; x.ownerName = (S.pres[v] || {}).name || ''; x.npc = false; } App.setChar(x); break;
       }

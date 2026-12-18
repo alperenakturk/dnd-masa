@@ -85,7 +85,7 @@
   App.addImg = function (dataUrl) {
     const id = uid('i'); S.imgs[id] = dataUrl; IDB.set('img:' + id, dataUrl); App.publishImg(id); return id;
   };
-  const needT = {};
+  const needT = {}, needSent = {};
   App.img = function (id) {
     if (!id) return null;
     if (S.imgs[id]) return S.imgs[id];
@@ -101,10 +101,10 @@
   function onImgPart(id, k, data) {
     const P = S.imgParts[id] || (S.imgParts[id] = { n: 0, parts: {} });
     if (k === 'm') { if (!data) return; P.n = data.n; }
-    else if (data) P.parts[k] = data.d;
+    else if (data && typeof data.d === 'string') P.parts[k] = data.d;
     if (P.n && Object.keys(P.parts).length >= P.n) {
       let s = ''; for (let i = 0; i < P.n; i++) { if (P.parts[i] == null) return; s += P.parts[i]; }
-      if (S.imgs[id] !== s) { S.imgs[id] = s; IDB.set('img:' + id, s); App.render(); }
+      if (IMG_RE.test(s) && S.imgs[id] !== s) { S.imgs[id] = s; IDB.set('img:' + id, s); App.render(); }
       delete S.imgParts[id];
     }
   }
@@ -136,40 +136,55 @@
     if (seg[0] !== 'e' && seg[0] !== 'i' && seg[0] !== 'p') S.seen[path] = data ? vv : -1;
     switch (seg[0]) {
       case 'm': if (data && accept(S.meta, data)) { S.meta = data; changed(); } break;
-      case 't': case 'c': if (seg[1] && !ID_RE.test(seg[1])) break;
+      case 't': case 'c': if (!ID_RE.test(seg[1] || '') || (data && !data.del && data.id !== seg[1])) break;
         if (data && data.del) { if (!(S.dead[path] >= vv)) S.dead[path] = vv; const box = seg[0] === 't' ? S.toks : S.chars; if (box[seg[1]] && (box[seg[1]].v || 0) <= vv) { delete box[seg[1]]; changed(); } break; }
         if (data && S.dead[path] >= vv) break;
         if (seg[0] === 'c') { if (!data) { if (S.chars[seg[1]]) { delete S.chars[seg[1]]; changed(); } } else if (accept(S.chars[seg[1]], data)) { S.chars[seg[1]] = data; changed(); } break; }
         if (!data) { if (S.toks[seg[1]]) { delete S.toks[seg[1]]; changed(); } } else if (accept(S.toks[seg[1]], data)) { S.toks[seg[1]] = data; changed('board'); } break;
-      case 'init': if (data && accept(S.init, data)) { S.init = data; changed(); } break;
+      case 'init': if (data && Array.isArray(data.list) && accept(S.init, data)) { data.list = data.list.filter(e => e && ID_RE.test(e.id || '')).map(e => Object.assign(e, { n: Math.round(+e.n) || 0, name: String(e.name || '?') })); data.turn = Math.max(0, Math.round(+data.turn) || 0); data.round = Math.max(1, Math.round(+data.round) || 1); S.init = data; changed(); } break;
       case 'log': if (data && Array.isArray(data.list)) { mergeLog(data.list); changed('log'); } break;
-      case 'p': if (data) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); if (S.me && seg[1] === S.me.pid && !data.on && Net.status === 'online') setTimeout(announce, 300); } break;
-      case 'i': onImgPart(seg[1], seg[2], data); if (seg[2] === 'm') S.seen['i/' + seg[1]] = data ? 1 : -1; break;
+      case 'p': if (data && ID_RE.test(seg[1] || '')) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); if (S.me && seg[1] === S.me.pid && !data.on && Net.status === 'online') setTimeout(announce, 300); } break;
+      case 'i': if (!ID_RE.test(seg[1] || '')) break; onImgPart(seg[1], seg[2], data); if (seg[2] === 'm') S.seen['i/' + seg[1]] = data ? 1 : -1; break;
       case 'e':
         if (!data) break;
-        if (seg[1] === 'roll') App.receiveRoll(data);
-        if (seg[1] === 'need' && App.isGM() && data.img && S.imgs[data.img]) App.publishImg(data.img);
+        if (seg[1] === 'roll') { if (Array.isArray(data.lines) && typeof data.id === 'string') App.receiveRoll(data); }
+        if (seg[1] === 'init' && App.isGM() && typeof data.charId === 'string' && S.chars[data.charId] && isFinite(data.n)) {
+          App.addInit({ name: String(data.name || '?').slice(0, 30), n: Math.round(+data.n), charId: data.charId, dex: Math.round(+data.dex) || 0 });
+        }
+        if (seg[1] === 'need' && App.isGM() && data.img && S.imgs[data.img] && !(Date.now() - (needSent[data.img] || 0) < 20000)) { needSent[data.img] = Date.now(); App.publishImg(data.img); }
         if (seg[1] === 'ping') App.Board && App.Board.ping(data);
         break;
     }
   }
+  // Ağdan gelen atışı temizle (sayılar sayı, sınıf adları yalnızca harf).
+  function cleanRoll(r) {
+    const word = x => (typeof x === 'string' && /^[a-z]{1,20}$/.test(x)) ? x : undefined;
+    r.fx = word(r.fx); if (!Array.isArray(r.lines)) r.lines = [];
+    r.lines.forEach(l => { l.total = typeof l.total === 'string' && /^[✦–-]$/.test(l.total) ? l.total : Math.round(+l.total) || 0; l.dt = word(l.dt); });
+    return r;
+  }
   function mergeLog(list) {
     const ids = new Set(S.log.map(r => r.id));
-    list.forEach(r => { if (r && r.id && !ids.has(r.id)) { S.log.push(r); ids.add(r.id); } });
+    list.forEach(r => { if (r && typeof r.id === 'string' && !ids.has(r.id)) { cleanRoll(r); S.log.push(r); ids.add(r.id); } });
     S.log.sort((a, b) => a.ts - b.ts); if (S.log.length > 80) S.log = S.log.slice(-80);
   }
   let chT = 0;
   function changed() { App.save(); clearTimeout(chT); chT = setTimeout(App.render, 30); }
 
   // GM: sunucuda eksik olanı yeniden yayınla
+  // Bağlanınca (ve yeniden bağlanınca): sunucunun görmediği yeni hallerimizi yeniden yolla.
+  // GM her şeyi, oyuncu yalnızca kendi karakterini ve tokenını yollar (çevrimdışıyken yaptıkları kaybolmasın).
   function keeperSync() {
-    if (!App.isGM()) return;
-    const parts = [['m', S.meta], ['init', S.init]];
-    Object.values(S.toks).forEach(t => parts.push(['t/' + t.id, t]));
-    Object.values(S.chars).forEach(c => parts.push(['c/' + c.id, c]));
+    if (!S.me) return;
+    const gm = App.isGM();
+    const parts = gm ? [['m', S.meta], ['init', S.init]] : [];
+    Object.values(S.toks).forEach(t => { if (gm || (t.kind === 'pc' && App.canMoveTok(t))) parts.push(['t/' + t.id, t]); });
+    Object.values(S.chars).forEach(c => { if (gm || c.owner === S.me.pid) parts.push(['c/' + c.id, c]); });
     parts.forEach(([p, o]) => { if (o && (o.v || 0) > 0 && !(S.seen[p] >= (o.v || 0))) Net.pub(p, o); });
-    App.refImgs().forEach(id => { if (S.imgs[id] && !(S.seen['i/' + id] > 0)) App.publishImg(id); });
-    pubLog();
+    Object.entries(S.dead).forEach(([p, v]) => { if (!(S.seen[p] >= v)) Net.pub(p, { del: 1, v }); });
+    const imgs = gm ? App.refImgs() : App.myChars().map(c => c.avatar && c.avatar.img).filter(Boolean);
+    imgs.forEach(id => { if (S.imgs[id] && !(S.seen['i/' + id] > 0)) App.publishImg(id); });
+    if (gm) pubLog();
   }
   App.refImgs = function () {
     const s = new Set();
@@ -191,6 +206,7 @@
     App.receiveRoll(r);
   };
   App.receiveRoll = function (r) {
+    cleanRoll(r);
     if (S.log.some(x => x.id === r.id)) return;
     S.log.push(r); if (S.log.length > 80) S.log.shift();
     App.save(); pubLog();
@@ -302,7 +318,15 @@
 
   // ---------- Sıra (inisiyatif) ----------
   function sortInit(l) { return l.sort((a, b) => b.n - a.n || (b.dex || 0) - (a.dex || 0) || a.name.localeCompare(b.name)); }
-  App.addInit = function (entry) {
+  App.addInit = function (entry, direct) {
+    // Oyuncular aynı anda atınca birbirinin kaydını ezmesin: sırayı yalnızca GM yazar.
+    const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
+    if (!direct && !App.isGM() && gmOn && Net.status === 'online') {
+      Net.event('e/init', entry);
+      const has = () => S.init.list.some(e => e.charId === entry.charId && e.n === entry.n);
+      setTimeout(() => { if (!has()) App.addInit(entry, true); }, 3000);
+      return;
+    }
     const I = deep(S.init);
     const ix = I.list.findIndex(e => (entry.charId && e.charId === entry.charId) || (entry.tokId && e.tokId === entry.tokId));
     const cur = I.list[I.turn] && I.list[I.turn].id;
@@ -373,7 +397,7 @@
       </section>
       <section class="card" data-sec="map">
         <h3>Harita</h3>
-        ${m.map && m.map.img ? `<p class="muted">Harita yüklü (${m.map.w}×${m.map.h} piksel).</p>` : '<p class="muted">Harita yok; tokenlar düz bir masa üstünde durur.</p>'}
+        ${m.map && m.map.img ? `<p class="muted">Harita yüklü (${+m.map.w || 0}×${+m.map.h || 0} piksel).</p>` : '<p class="muted">Harita yok; tokenlar düz bir masa üstünde durur.</p>'}
         <div class="btnrow"><label class="btn primary file">Harita yükle<input type="file" accept="image/*" data-act="mapfile" hidden></label>
         ${m.map && m.map.img ? '<button class="btn danger-q" data-act="mapdel">Haritayı kaldır</button>' : ''}</div>
         <label class="check"><input type="checkbox" data-act="gridon" ${g.on ? 'checked' : ''}> Kareleri göster</label>
@@ -399,7 +423,7 @@
       </section>
       <section class="card" data-sec="players">
         <h3>Masadakiler</h3>
-        ${players.length ? `<ul class="plist">${players.map(([pid, p]) => `<li><i class="dot ${p.on ? 'on' : ''}"></i>${esc(p.name)} <small>${p.role === 'gm' ? 'GM' : 'oyuncu'}${p.on ? '' : ' · çevrimdışı'}</small></li>`).join('')}</ul>` : '<p class="muted">Henüz kimse bağlanmadı.</p>'}
+        ${players.length ? `<ul class="plist">${players.map(([pid, p]) => `<li><i class="dot ${App.isOn(p) ? 'on' : ''}"></i>${esc(p.name)} <small>${p.role === 'gm' ? 'GM' : 'oyuncu'}${App.isOn(p) ? '' : ' · çevrimdışı'}</small></li>`).join('')}</ul>` : '<p class="muted">Henüz kimse bağlanmadı.</p>'}
       </section>
       <section class="card" data-sec="save">
         <h3>Kaydet ve geri yükle</h3>
@@ -557,7 +581,7 @@
     if (!$('#tab-dice').innerHTML) renderDice(); else renderLog();
   };
   function renderHeader() {
-    const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && p.on);
+    const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
     $('#hdr-me').innerHTML = `<span class="role ${App.isGM() ? 'gm' : ''}">${App.isGM() ? 'GM' : 'Oyuncu'}</span> ${esc(S.me.name)}`;
     $('#hdr-gm').textContent = App.isGM() ? '' : (gmOn ? 'GM masada' : 'GM bağlı değil');
     $('#hdr-gm').className = 'gmstate ' + (gmOn ? 'on' : '');
@@ -698,12 +722,16 @@
       onMsg, onStatus: setConn,
       onOnline: first => {
         if (S.me) announce();
-        setTimeout(keeperSync, first ? 2500 : 1500);
+        setTimeout(keeperSync, 200);
       }
     });
     if (me && me.name && me.pid) enter(me); else showJoin(pid);
   }
-  function announce() { Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 1, pid: S.me.pid }); }
+  function announce() { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 1, pid: S.me.pid, t: Date.now() }); }
+  // Çevrimiçi sayılmak için son 3 dakikada ses vermiş olmak gerekir (sayfa düzgün kapanınca sunucu "çıktı" demez).
+  App.isOn = p => !!(p && p.on && (!p.t || Math.abs(Date.now() - p.t) < 180000));
+  setInterval(() => { if (Net.status === 'online') announce(); }, 60000);
+  addEventListener('pagehide', () => { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 0, pid: S.me.pid, t: Date.now() }); });
 
   function showLanding() {
     $('#gate').hidden = false; $('#app').hidden = true;
@@ -744,20 +772,32 @@
     if (f.dataset.gate === 'join') {
       const role = e.submitter && e.submitter.value === 'gm' ? 'gm' : 'player';
       const name = (f.name.value || '').trim().replace(/\s+/g, ' ').slice(0, 24);
-      if (!name) { $('[data-err]', f).hidden = false; f.name.focus(); return; }
+      if (!name) { const er = $('[data-err]', f); er.textContent = 'Önce adını yaz.'; er.hidden = false; f.name.focus(); return; }
       let pid = pidGet();
+      const devicePid = pid;
       // Başka cihazdan aynı adla girildiyse karakteri sahiplen
       if (role === 'player') {
         const mine = Object.values(S.chars).some(c => c.owner === pid);
         if (!mine) {
           const match = Object.values(S.chars).find(c => (c.ownerName || '').toLowerCase() === name.toLowerCase());
-          if (match && match.owner) pid = match.owner;
+          if (match && match.owner) {
+            const p = S.pres[match.owner];
+            // Bu adla biri şu an masadaysa, büyük ihtimalle başka biri: karakterini elinden alma.
+            if (App.isOn(p) && match.owner !== devicePid) {
+              const er = $('[data-err]', f); er.textContent = '"' + name + '" adıyla biri şu an masada. Farklı bir ad yaz (ör. ' + name + ' K.).'; er.hidden = false; f.name.focus(); return;
+            }
+            pid = match.owner;
+          }
         }
       }
       localStorage.setItem(NS + 'dm.lastName', name);
       const me = { pid, name, role };
       localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(me));
       sessionStorage.removeItem('dm.newgm');
+      if (pid !== devicePid) {
+        // Bu cihaz artık o oyuncunun kimliğini kullanır; bağlantıyı bu kimlikle yeniden kur.
+        localStorage.setItem(NS + 'dm.pid', pid); location.reload(); return;
+      }
       enter(me);
     }
   });
