@@ -14,7 +14,7 @@
     room: '', broker: 0, me: null,
     meta: { v: 0, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' },
     toks: {}, chars: {}, init: { v: 0, list: [], turn: 0, round: 1 }, log: [], pres: {},
-    imgs: {}, imgParts: {}, seen: {}, dead: {}, ui: { tab: 'sheet', charId: null, adv: '', hidden: false }
+    imgs: {}, imgParts: {}, seen: {}, dead: {}, base: {}, pend: {}, ui: { tab: 'sheet', charId: null, adv: '', hidden: false }
   };
 
   // ---------- IndexedDB (kalıcı kayıt) ----------
@@ -38,7 +38,7 @@
   let saveT = 0;
   App.save = function () {
     clearTimeout(saveT);
-    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead }), 400);
+    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead, base: S.base, pend: S.pend }), 400);
   };
 
   const ID_RE = /^[a-z0-9_-]{1,40}$/i, IMG_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
@@ -50,13 +50,47 @@
 
   // ---------- Yazma (yerel + yayın) ----------
   App.setChar = function (c, quiet) {
-    c.v = (c.v || 0) + 1; S.chars[c.id] = c; Net.pub('c/' + c.id, c); App.save(); if (!quiet) App.render();
+    c.v = (c.v || 0) + 1; c.by = S.me.pid; S.chars[c.id] = c; S.pend['c/' + c.id] = c.v;
+    Net.pub('c/' + c.id, c); App.save(); if (!quiet) App.render();
   };
+  // Aynı karakteri iki kişi aynı anda değiştirirse (ör. GM hasar verirken oyuncu büyü yapar)
+  // ikisini birleştir: ortak eski halden (base) bu yana kim neyi değiştirdiyse ikisi de kalsın.
+  // Sayılarda (HP, harcanan slot) iki değişiklik toplanır: 27 → GM -5, oyuncu +3 = 25.
+  const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+  function mergeVal(b, l, r) {
+    const J = JSON.stringify;
+    if (J(l) === J(r)) return l;
+    if (J(l) === J(b)) return r;
+    if (J(r) === J(b)) return l;
+    if (typeof b === 'number' && typeof l === 'number' && typeof r === 'number') { const v = b + (l - b) + (r - b); return b >= 0 && l >= 0 && r >= 0 ? Math.max(0, v) : v; }
+    if (isObj(l) && isObj(r)) {
+      const o = {};
+      new Set([...Object.keys(l), ...Object.keys(r)]).forEach(k => { const v = mergeVal(isObj(b) ? b[k] : undefined, l[k], r[k]); if (v !== undefined) o[k] = v; });
+      return o;
+    }
+    return l; // ikisi de aynı yazıyı farklı değiştirdi: bu cihazdakini tut
+  }
+  App._mergeVal = mergeVal;
+  function onCharMsg(path, id, data) {
+    const local = S.chars[id], pend = S.pend[path], me = S.me && S.me.pid;
+    if (pend && local) {
+      if (data.by === me && (data.v || 0) <= pend) {
+        // Kendi gönderdiğimizin yankısı: sunucu onayladı.
+        if (data.v === pend) { delete S.pend[path]; S.base[path] = data; }
+        return;
+      }
+      // Bizim onaylanmamış değişikliğimiz varken başkasınınki geldi: birleştir ve yeniden yolla.
+      const m = mergeVal(S.base[path] || data, local, data);
+      m.id = id; m.v = Math.max(local.v || 0, data.v || 0) + 1; m.by = me;
+      S.base[path] = data; S.chars[id] = m; S.pend[path] = m.v; Net.pub(path, m); changed(); return;
+    }
+    if (accept(local, data)) { S.chars[id] = data; S.base[path] = data; changed(); }
+  }
   // Silme: boş mesaj yerine "silindi" işareti bırak. Böylece o an çevrimdışı olan
   // telefon geri gelince de silindiğini öğrenir ve eski kopya geri dönmez.
   function kill(path, local) {
     const v = Math.max((local && local.v) || 0, S.dead[path] || 0) + 1;
-    S.dead[path] = v; Net.pub(path, { del: 1, v });
+    S.dead[path] = v; delete S.pend[path]; delete S.base[path]; Net.pub(path, { del: 1, v });
   }
   App.delChar = function (id) {
     kill('c/' + id, S.chars[id]); delete S.chars[id];
@@ -139,7 +173,7 @@
       case 't': case 'c': if (!ID_RE.test(seg[1] || '') || (data && !data.del && data.id !== seg[1])) break;
         if (data && data.del) { if (!(S.dead[path] >= vv)) S.dead[path] = vv; const box = seg[0] === 't' ? S.toks : S.chars; if (box[seg[1]] && (box[seg[1]].v || 0) <= vv) { delete box[seg[1]]; changed(); } break; }
         if (data && S.dead[path] >= vv) break;
-        if (seg[0] === 'c') { if (!data) { if (S.chars[seg[1]]) { delete S.chars[seg[1]]; changed(); } } else if (accept(S.chars[seg[1]], data)) { S.chars[seg[1]] = data; changed(); } break; }
+        if (seg[0] === 'c') { if (!data) { if (S.chars[seg[1]]) { delete S.chars[seg[1]]; changed(); } } else onCharMsg(path, seg[1], data); break; }
         if (!data) { if (S.toks[seg[1]]) { delete S.toks[seg[1]]; changed(); } } else if (accept(S.toks[seg[1]], data)) { S.toks[seg[1]] = data; changed('board'); } break;
       case 'init': if (data && Array.isArray(data.list) && accept(S.init, data)) { data.list = data.list.filter(e => e && ID_RE.test(e.id || '')).map(e => Object.assign(e, { n: Math.round(+e.n) || 0, name: String(e.name || '?') })); data.turn = Math.max(0, Math.round(+data.turn) || 0); data.round = Math.max(1, Math.round(+data.round) || 1); S.init = data; changed(); } break;
       case 'log': if (data && Array.isArray(data.list)) { mergeLog(data.list); changed('log'); } break;
@@ -159,7 +193,7 @@
   // Ağdan gelen atışı temizle (sayılar sayı, sınıf adları yalnızca harf).
   function cleanRoll(r) {
     const word = x => (typeof x === 'string' && /^[a-z]{1,20}$/.test(x)) ? x : undefined;
-    r.fx = word(r.fx); if (!Array.isArray(r.lines)) r.lines = [];
+    r.fx = word(r.fx); r.lines = Array.isArray(r.lines) ? r.lines.filter(l => l && typeof l === 'object') : [];
     r.lines.forEach(l => { l.total = typeof l.total === 'string' && /^[✦–-]$/.test(l.total) ? l.total : Math.round(+l.total) || 0; l.dt = word(l.dt); });
     return r;
   }
@@ -168,8 +202,21 @@
     list.forEach(r => { if (r && typeof r.id === 'string' && !ids.has(r.id)) { cleanRoll(r); S.log.push(r); ids.add(r.id); } });
     S.log.sort((a, b) => a.ts - b.ts); if (S.log.length > 80) S.log = S.log.slice(-80);
   }
-  let chT = 0;
-  function changed() { App.save(); clearTimeout(chT); chT = setTimeout(App.render, 30); }
+  // Gelen mesajdan sonra yalnızca etkilenen bölümleri yeniden çiz.
+  //  board: token değişti (harita + sıra listesindeki HP), log: zar geçmişi, pres: kim bağlı.
+  //  Etiketsiz değişiklik: her şey.
+  let chT = 0, chKinds = new Set();
+  function changed(kind) {
+    App.save(); chKinds.add(kind || 'all'); clearTimeout(chT);
+    chT = setTimeout(() => { const k = chKinds; chKinds = new Set(); App.render(k.has('all') ? null : k); }, 30);
+  }
+  // Parmak/fare basılıyken düğmeleri yeniden kurma: yoksa bırakınca dokunuş boşa gider.
+  // Harita kendi sürüklemesini yönettiği için oradaki basışlar sayılmaz.
+  let pressing = false, pendParts = null;
+  document.addEventListener('pointerdown', e => { pressing = !(e.target.closest && e.target.closest('.vp')); }, true);
+  const release = () => { if (!pressing) return; pressing = false; setTimeout(() => { if (!pressing && pendParts) { const k = pendParts; pendParts = null; App.render(k === 'all' ? null : k); } }, 60); };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
 
   // GM: sunucuda eksik olanı yeniden yayınla
   // Bağlanınca (ve yeniden bağlanınca): sunucunun görmediği yeni hallerimizi yeniden yolla.
@@ -479,7 +526,7 @@
     Object.keys(S.toks).forEach(id => { if (!data.toks || !data.toks[id]) kill('t/' + id, S.toks[id]); });
     Object.keys(S.chars).forEach(id => { if (!data.chars[id]) kill('c/' + id, S.chars[id]); });
     // Yeni sürüm numarası, masadaki her şeyden büyük olsun ki herkes yedeği kabul etsin.
-    const bump = (o, path, cur) => { o.v = Math.max(o.v || 0, (cur && cur.v) || 0, S.dead[path] || 0, 1) + 1000; delete S.dead[path]; return o; };
+    const bump = (o, path, cur) => { o.v = Math.max(o.v || 0, (cur && cur.v) || 0, S.dead[path] || 0, 1) + 1000; delete S.dead[path]; delete S.pend[path]; delete S.base[path]; if (S.me) o.by = S.me.pid; return o; };
     Object.entries(data.imgs || {}).forEach(([id, u]) => { if (okId(id) && IMG_RE.test(u)) { S.imgs[id] = u; IDB.set('img:' + id, u); App.publishImg(id); } });
     const oldT = S.toks, oldC = S.chars;
     S.toks = {}; Object.values(data.toks || {}).forEach(t => { if (t && okId(t.id)) { S.toks[t.id] = bump(t, 't/' + t.id, oldT[t.id]); Net.pub('t/' + t.id, t); } });
@@ -570,15 +617,23 @@
     if (t === 'board' && App.Board) App.Board.resize();
   };
 
-  App.render = function () {
+  // parts: null = hepsi; ya da changed() türlerinden oluşan küme.
+  App.render = function (parts) {
     if (!S.me) return;
+    const all = !(parts instanceof Set), has = k => all || parts.has(k);
     renderHeader();
-    App.Board && App.Board.render();
-    App.Sheet && App.Sheet.render();
-    renderInit();
+    if (all || has('board')) App.Board && App.Board.render();
+    if (pressing) {
+      // Basılı tutulan düğme kaybolmasın: listeleri bırakınca çiz.
+      if (all || pendParts === 'all') pendParts = 'all';
+      else { pendParts = pendParts || new Set(); parts.forEach(k => pendParts.add(k)); }
+      return;
+    }
+    if (all) App.Sheet && App.Sheet.render();
+    if (all || has('board')) renderInit();
     const gmEl = $('#tab-gm');
-    if (gmEl && !gmEl.contains(document.activeElement)) renderGM();
-    if (!$('#tab-dice').innerHTML) renderDice(); else renderLog();
+    if ((all || has('pres') || has('board')) && gmEl && !gmEl.contains(document.activeElement)) renderGM();
+    if (!$('#tab-dice').innerHTML) renderDice(); else if (all || has('log')) renderLog();
   };
   function renderHeader() {
     const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
@@ -715,12 +770,14 @@
     if (!h) return showLanding();
     S.room = h.room; S.broker = h.broker;
     const cached = await IDB.get('room:' + S.room);
-    if (cached) { Object.assign(S, { meta: cached.meta || S.meta, toks: cached.toks || {}, chars: cached.chars || {}, init: cached.init || S.init, log: cached.log || [], dead: cached.dead || {} }); }
+    if (cached) { Object.assign(S, { meta: cached.meta || S.meta, toks: cached.toks || {}, chars: cached.chars || {}, init: cached.init || S.init, log: cached.log || [], dead: cached.dead || {}, base: cached.base || {}, pend: cached.pend || {} }); }
     const pid = pidGet();
     let me = null; try { me = JSON.parse(localStorage.getItem(NS + 'dm.me.' + S.room) || 'null'); } catch (e) { }
     Net.connect(S.room, S.broker, pid, {
       onMsg, onStatus: setConn,
       onOnline: first => {
+        App.synced = true;
+        if (App.whenSynced) { const w = App.whenSynced; App.whenSynced = null; setTimeout(w, 0); }
         if (S.me) announce();
         setTimeout(keeperSync, 200);
       }
@@ -773,6 +830,15 @@
       const role = e.submitter && e.submitter.value === 'gm' ? 'gm' : 'player';
       const name = (f.name.value || '').trim().replace(/\s+/g, ' ').slice(0, 24);
       if (!name) { const er = $('[data-err]', f); er.textContent = 'Önce adını yaz.'; er.hidden = false; f.name.focus(); return; }
+      // Masadaki karakterler henüz gelmediyse kısa bekle; yoksa aynı adla dönen oyuncu karakterini bulamaz.
+      if (role === 'player' && !App.synced && !f.dataset.waited) {
+        const er = $('[data-err]', f), btns = $$('button', f), sub = e.submitter;
+        er.textContent = 'Masaya bağlanılıyor…'; er.hidden = false; btns.forEach(b => b.disabled = true);
+        let done = false;
+        const go = () => { if (done) return; done = true; btns.forEach(b => b.disabled = false); er.hidden = true; f.dataset.waited = '1'; f.requestSubmit(sub); };
+        App.whenSynced = go; setTimeout(go, 6000);
+        return;
+      }
       let pid = pidGet();
       const devicePid = pid;
       // Başka cihazdan aynı adla girildiyse karakteri sahiplen
