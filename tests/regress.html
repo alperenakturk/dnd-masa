@@ -17,11 +17,28 @@
 <body>
 <h1>Masa · otomatik gerileme testleri</h1>
 <p>Uygulamanın kendisini ağsız (<code>?nonet=1</code>) çerçevelerde açar, mesajları sırasını biz seçerek verir ve sonucu kontrol eder.
-Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</code>. Herkese açık sunucuya hiçbir şey gönderilmez.</p>
+Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</code>. Herkese açık sunucuya hiçbir şey gönderilmez.
+Birbirine bağlı olmayan beş bölüm aynı anda çalışır; <code>?bolum=2</code> yalnızca o bölümü, <code>?bolum=hepsi</code> hepsini tek sırada çalıştırır.</p>
 <ol id="out"></ol>
 <div id="frames"></div>
 <script>
 (async function () {
+  // Bölüm verilmediyse beşini ayrı çerçevelerde aynı anda çalıştır, sonuçları tek listede topla.
+  const PART = new URLSearchParams(location.search).get('bolum') || '', PARTS = 5;
+  if (!PART) {
+    const all = window.__results = [], ol = document.getElementById('out'), fr = document.getElementById('frames'), t0 = Date.now();
+    const done = await Promise.all(Array.from({ length: PARTS }, (_, i) => new Promise(res => {
+      const f = document.createElement('iframe'); f.style.cssText = 'width:840px;height:900px'; f.src = 'regress.html?bolum=' + (i + 1); fr.appendChild(f);
+      const iv = setInterval(() => { const w = f.contentWindow; if (w && w.__done) { clearInterval(iv); res(w); } else if (Date.now() - t0 > 90000) { clearInterval(iv); res(null); } }, 100);
+    })));
+    done.forEach((w, i) => { if (!w) { all.push({ name: 'Bölüm ' + (i + 1), ok: false, detail: 'bitmedi' }); return; } all.push(...w.__results); });
+    // Her test tam bir kez çalışmış olmalı; bölüm dışında kalan test sessizce atlanmasın.
+    const seen = Math.max(...done.map(w => w ? w.__seen : 0)); if (all.length !== seen) all.push({ name: 'Bütün testler çalıştı', ok: false, detail: all.length + '/' + seen });
+    all.forEach(x => { const li = document.createElement('li'); li.className = x.ok ? 'ok' : 'bad'; li.textContent = (x.ok ? 'GEÇTİ  ' : 'KALDI  ') + x.name + (x.detail ? ' (' + x.detail + ')' : ''); ol.appendChild(li); });
+    const n = all.filter(x => x.ok).length; document.title = (n === all.length ? 'PASS ' : 'FAIL ') + n + '/' + all.length; window.__ms = Date.now() - t0;
+    const b = document.createElement('p'); b.innerHTML = '<b>' + document.title + '</b>'; ol.after(b); window.__done = 1; return;
+  }
+  let SEC = 1; window.__seen = 0;
   const ROOM = 'testoda-' + Math.random().toString(36).slice(2, 8);
   const out = document.getElementById('out');
   const results = []; window.__results = results;
@@ -61,6 +78,7 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
   const GM = { pid: 'pgm0', name: 'GM', role: 'gm' };
 
   async function test(name, fn) {
+    window.__seen++; if (PART !== 'hepsi' && +PART !== SEC) return;
     try { const r = await fn(); report(name, r === true, r === true ? '' : String(r)); }
     catch (e) { report(name, false, 'hata: ' + e.message); }
   }
@@ -187,6 +205,7 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
   });
 
   // ---- Hazır canavarlar, haritalar, müzik ----
+  SEC = 2;
   await test('Hazır canavar eklenir, adlar sırayla devam eder', async () => {
     const before = Object.values(G.App.S.toks).filter(t => t.mon === 'goblin').length;
     G.App.Bestiary.add('goblin', 2, false, true); await sleep(50);
@@ -218,21 +237,25 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     const m = G.App.S.meta, d = m.map && G.App.S.imgs[m.map.img];
     return (d && d.startsWith('data:image/jpeg') && d.length < 900000 && m.grid.size === 50 && m.map.w === 2000 && m.map.name === f.name) || JSON.stringify({ grid: m.grid, w: m.map && m.map.w, len: d && d.length });
   });
-  await test('Müzik yalnızca GM\'de; YouTube dışı link kabul edilmez', async () => {
-    const M = G.App.Music;
-    if (M.parseId('https://youtu.be/KecVJnJcSI4?t=3') !== 'KecVJnJcSI4') return 'youtu.be okunmadı';
-    if (M.parseId('https://evil.example/watch?v=KecVJnJcSI4') !== null) return 'başka site kabul edildi';
-    if (M.parseId('"><img src=x>') !== null) return 'tuhaf metin kabul edildi';
-    P.App.Music.play('KecVJnJcSI4', 'x'); await sleep(30);
-    if (P.document.querySelector('#musicdock iframe')) return 'oyuncuda oynatıcı açıldı';
-    if (P.document.querySelector('[data-sec="music"]')) return 'oyuncuda müzik bölümü var';
-    G.App.Music.play('KecVJnJcSI4', 'Taverna'); await sleep(30);
-    const ok = !!G.document.querySelector('#musicdock iframe[src*="youtube-nocookie.com/embed/KecVJnJcSI4"]');
-    G.App.Music.stop();
-    return ok || 'GM\'de oynatıcı açılmadı';
+  await test('Müzik yalnızca GM\'de; bütün ses dosyaları yerinde, hazır ortamlar eksiksiz', async () => {
+    const M = G.App.Music, ids = new Set(M.TRACKS.map(t => t.id)); if (M.TRACKS.length < 60) return 'liste eksik: ' + M.TRACKS.length;
+    const bad = M.TRACKS.filter(t => !t.by || !t.lic || !/^https:/.test(t.url)); if (bad.length) return 'kaynağı yazmayan: ' + bad.map(t => t.id).join();
+    const miss = (await Promise.all(M.TRACKS.map(t => fetch('../' + t.src, { method: 'HEAD' }).then(r => r.ok ? '' : t.id, () => t.id)))).filter(Boolean); if (miss.length) return 'dosyası yok: ' + miss.join();
+    const mx = M.MIXES.find(m => (m.music && !ids.has(m.music)) || m.amb.some(a => !ids.has(a[0]))); if (mx) return 'ortamda olmayan ses: ' + mx.n;
+    if (P.App.Music.playId(M.TRACKS[0].id) || P.App.Music.nowPlaying().length) return 'oyuncuda çaldı'; if (P.document.querySelector('[data-sec="music"]')) return 'oyuncuda müzik bölümü var';
+    return G.App.Search.query('savaş müziği').some(x => x.kind === 'snd') || 'aramada savaş müziği yok';
+  });
+  await test('Haritalar: dosyalar yerinde, gruplar dolu; hazır maceraların haritası, canavarı ve müziği var', async () => {
+    const M = G.App.Maps, ix = M.index(), D = G.D; const cats = M.CATS.map(c => c[0]); if (ix.length < 100) return 'harita az: ' + ix.length;
+    const nog = ix.filter(x => !cats.includes(x.group)); if (nog.length) return 'grubu yok: ' + nog.map(x => x.n).join();
+    const src = (await (await fetch('../js/maps.js')).text()).match(/img\/maps\/[a-z0-9-]+\.jpg/g) || []; const miss = (await Promise.all([...new Set(src)].map(u => fetch('../' + u, { method: 'HEAD' }).then(r => r.ok ? '' : u, () => u)))).filter(Boolean); if (miss.length) return 'dosyası yok: ' + miss.join();
+    const names = new Set(ix.map(x => x.n)), mc = new Set(G.App.Music.TRACKS.map(t => t.cat));
+    for (const o of D.ONESHOTS) for (const sc of o.scenes) { if (!names.has(sc.map)) return o.n + ': harita yok: ' + sc.map; if (sc.music && !mc.has(sc.music)) return o.n + ': müzik yok: ' + sc.music; for (const [k] of sc.m || []) if (!D.MON[k]) return o.n + ': canavar yok: ' + k; }
+    return true;
   });
 
   // ---- 2. sürüm: şifre, izinler, sis, çanta, hızlı kurulum ----
+  SEC = 3;
   const setOpts = (w, o) => recv(w, 'm', Object.assign(clone(w.App.S.meta), { v: (w.App.S.meta.v || 0) + 1, by: GM.pid, set: Object.assign({}, w.App.S.meta.set, o) }));
   await test('GM şifresi: doğrusu geçer, yanlışı geçmez, şifrenin kendisi saklanmaz', async () => {
     if (!G.App.pwOK) return 'bu tarayıcıda şifreleme yok';
@@ -303,10 +326,151 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     return true;
   });
 
+  // ---- 3. sürüm: odaya dönme, karakter sahiplenme, kayıt, arama ----
+  SEC = 4;
+  // Uygulamayı kimliksiz (hiç girmemiş gibi) aç; veri verilirse giriş ekranı gelmeden önce diske konur.
+  async function openRaw(ns, hash) {
+    const f = document.createElement('iframe'); f.src = '../index.html?nonet=1&ns=' + ns + (hash === '' ? '' : '#' + (hash || ROOM)); document.getElementById('frames').appendChild(f);
+    const t0 = Date.now(); while (Date.now() - t0 < 10000) { const w = f.contentWindow, d = w && w.document; if (d && w.App && w.App.Session && (w.App.S.me || (d.querySelector('#gate form') && !d.querySelector('#gate').hidden))) { await sleep(250); return w; } await sleep(50); }
+    throw new Error('Uygulama açılmadı');
+  }
+  const again = async w => { const f = w.frameElement; await w.App.save.now(); await sleep(60); const old = w.App; w.location.reload(); const t0 = Date.now(); while (Date.now() - t0 < 10000) { await sleep(60); const x = f.contentWindow; if (x.App && x.App !== old && x.App.Session && (x.App.S.me || x.document.querySelector('#gate form'))) { await sleep(300); return x; } } throw new Error('Yeniden açılmadı'); };
+  const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 3000)) { if (fn()) return true; await sleep(40); } return false; };
+  const NSX = () => 't' + Math.random().toString(36).slice(2, 7) + (nsN++);
+  const pres = (w, pid, name, on, role) => recv(w, 'p/' + pid, { name, role: role || 'player', on, pid, t: Date.now() });
+
+  await test('Kaydı olmayan oyuncu boştaki karakterini tek dokunuşla seçer', async () => {
+    const w = await openRaw(NSX()); const q = s => w.document.querySelector(s);
+    if (!q('#gate .claims').textContent.includes('bulamadım')) return 'boş masa uyarısı yok';
+    await recv(w, 'm', { v: 3, title: 'Test masası', grid: { on: true, size: 70, ox: 0, oy: 0 }, map: null });
+    await recv(w, 'c/cfree', makeChar(w, 'cfree', { owner: 'peski1', ownerName: 'Banu', name: 'Lira', v: 4 })); await recv(w, 'c/cbusy', makeChar(w, 'cbusy', { owner: 'pbaska', ownerName: 'Cem', name: 'Boran', v: 4 }));
+    await pres(w, 'peski1', 'Banu', 0); await pres(w, 'pbaska', 'Cem', 1); await sleep(80);
+    const free = q('[data-gate=claim][data-id=cfree]'), busy = q('[data-gate=claim][data-id=cbusy]');
+    if (!free || !free.textContent.includes('Boşta')) return 'boştaki karakter görünmüyor'; if (!busy || !busy.classList.contains('busy')) return 'oynanan karakter ayrılmamış';
+    free.click(); if (!await until(() => w.App.S.me)) return 'giriş olmadı'; await sleep(200);
+    const c = w.App.S.chars.cfree; if (c.owner !== w.App.S.me.pid || w.App.S.me.name !== 'Banu') return 'sahiplenmedi: ' + c.owner + ' / ' + w.App.S.me.name;
+    if (!q('#wizard').hidden) return 'yeni karakter ekranı açıldı';
+    const sent = w.Net.sent.filter(x => x[0] === 'c/cfree').pop(); if (!sent || sent[1].owner !== c.owner) return 'sahiplik yayınlanmadı';
+    w.App.closeDialog(); const x = await again(w);
+    const ok = x.App.S.me && x.App.S.me.name === 'Banu' && x.App.myChars().map(k => k.id).join() === 'cfree' && x.document.querySelector('#gate').hidden; x.frameElement.remove();
+    return ok || 'sayfa yenilenince aynı yerden açılmadı';
+  });
+  await test('Aynı adla gelen oyuncuya karakteri sorulur; oynanan karakter onaysız alınmaz', async () => {
+    const w = await openRaw(NSX()), q = s => w.document.querySelector(s);
+    await recv(w, 'm', { v: 3, title: 'T', grid: { on: true, size: 70, ox: 0, oy: 0 }, map: null }); await recv(w, 'c/ck', makeChar(w, 'ck', { owner: 'pkub', ownerName: 'Işıl', name: 'Mira', v: 4 })); await pres(w, 'pkub', 'Işıl', 1);
+    q('#gate input[name=name]').value = 'ışıl'; q('.joinbtn').click(); if (!await until(() => q('#dialog').open)) return 'sorulmadı';
+    q('#dialog button[value="c:ck"]').click(); if (!await until(() => q('#dialog').open && q('#dialog').textContent.includes('açık görünüyor'))) return 'oynanan karakter için onay istenmedi';
+    if (w.App.S.me) return 'onaysız girdi'; q('#dialog button[value=yes]').click(); if (!await until(() => w.App.S.me && w.App.S.chars.ck.owner === w.App.S.me.pid)) return 'onaydan sonra geçmedi'; w.App.closeDialog(); w.frameElement.remove(); return true;
+  });
+  await test('Karakter başka cihaza geçince eski cihaza haber verilir, GM bilgilendirilir', async () => {
+    const c = makeChar(P, 'cmove', { owner: PLAYER.pid, ownerName: 'Oyuncu', name: 'Selin', v: 5 }); await recv(P, 'c/cmove', c); await recv(G, 'c/cmove', c); P.App.closeDialog(); P.App.Wizard.close(); await sleep(60);
+    const n = Object.assign(clone(c), { v: 6, owner: 'pyeni99', ownerName: 'Oyuncu', by: 'pyeni99' }); await recv(P, 'c/cmove', n); await recv(G, 'c/cmove', n);
+    const d = P.document.querySelector('#dialog'); if (!d.open || !d.textContent.includes('Selin')) return 'eski cihaza haber gitmedi'; P.App.closeDialog();
+    return [...G.document.querySelectorAll('.toast')].some(t => t.textContent.includes('Selin')) || 'GM\'e haber gitmedi';
+  });
+  await test('Masadan çıkıp ana sayfadan tek dokunuşla geri dönülür', async () => {
+    const ns = NSX(); localStorage.setItem(ns + 'dm.pid', 'pgeri01'); localStorage.setItem(ns + 'dm.me.' + ROOM, JSON.stringify({ pid: 'pgeri01', name: 'Can', role: 'player' }));
+    let w = await openRaw(ns); const f = w.frameElement; await recv(w, 'm', { v: 3, title: 'Cuma masası', grid: { on: true, size: 70, ox: 0, oy: 0 }, map: null }); await recv(w, 'c/cg', makeChar(w, 'cg', { owner: 'pgeri01', ownerName: 'Can', name: 'Tuna', v: 4 })); w.App.closeDialog(); w.App.Wizard.close();
+    w.App.Session.leave(); await sleep(60); w.document.querySelector('#dialog button[value=out]').click();
+    if (!await until(() => f.contentWindow.document.querySelector('[data-gate=open]'), 6000)) return 'ana sayfada masa yok'; w = f.contentWindow; const b = w.document.querySelector('[data-gate=open]');
+    if (!b.textContent.includes('Cuma masası') || !b.textContent.includes('Tuna')) return 'listede yazan: ' + b.textContent; b.click();
+    const ok = await until(() => { const x = f.contentWindow; return x.App && x.App.S && x.App.S.me && x.App.S.me.name === 'Can' && x.App.myChars().length === 1; }, 6000); f.remove(); return ok || 'geri dönülemedi';
+  });
+  await test('Çevrimdışı yapılan değişiklik kaydedilir, bağlanınca gönderilir', async () => {
+    const ns = NSX(); localStorage.setItem(ns + 'dm.pid', 'poff01'); localStorage.setItem(ns + 'dm.me.' + ROOM, JSON.stringify({ pid: 'poff01', name: 'Efe', role: 'player' }));
+    let w = await openRaw(ns); await recv(w, 'm', { v: 3, title: 'T', grid: { on: true, size: 70, ox: 0, oy: 0 }, map: null }); await recv(w, 'c/co', makeChar(w, 'co', { owner: 'poff01', ownerName: 'Efe', v: 4 })); w.App.closeDialog(); w.App.Wizard.close();
+    w.Net.client.connected = false; const x = w.App.deep(w.App.S.chars.co); x.notes = 'çevrimdışı not'; w.App.setChar(x); w = await again(w);
+    if (w.App.S.chars.co.notes !== 'çevrimdışı not') return 'not kayboldu'; w.Net.sent.length = 0; w.App.S.seen = { m: 3, 'c/co': 4 }; w.App.int.keeperSync(); await sleep(50);
+    const s = w.Net.sent.find(y => y[0] === 'c/co'); w.frameElement.remove(); return (s && s[1].notes === 'çevrimdışı not') || 'bağlanınca gönderilmedi';
+  });
+  await test('Sunucu masayı unutursa GM yokken oyuncunun cihazı geri koyar', async () => {
+    const ns = NSX(); localStorage.setItem(ns + 'dm.pid', 'pres01'); localStorage.setItem(ns + 'dm.me.' + ROOM, JSON.stringify({ pid: 'pres01', name: 'Ada', role: 'player' })); const w = await openRaw(ns);
+    await recv(w, 'm', { v: 7, title: 'T', grid: { on: true, size: 70, ox: 0, oy: 0 }, map: null }); await recv(w, 'c/ck2', makeChar(w, 'ck2', { owner: 'pbaskasi', ownerName: 'X', v: 4 })); w.App.closeDialog(); w.App.Wizard.close();
+    w.App.S.seen = {}; w.Net.sent.length = 0; w.App.int.keeperSync(); const ok = await until(() => w.Net.sent.some(y => y[0] === 'm') && w.Net.sent.some(y => y[0] === 'c/ck2'), 11000); w.frameElement.remove(); return ok || 'geri konmadı';
+  });
+  await test('Sunucu kayıtları vermezse yeni gelen ister, GM her şeyi yeniden yollar', async () => {
+    const w = await openRaw(NSX()); const asked = await until(() => w.Net.sent.some(x => x[0] === 'e/need' && x[1].all), 4000); w.frameElement.remove(); if (!asked) return 'istek gitmedi';
+    G.Net.sent.length = 0; await recv(G, 'e/need', { all: 1 }); await sleep(80); const n = Object.keys(G.App.S.chars).length;
+    return (G.Net.sent.some(x => x[0] === 'm') && G.Net.sent.filter(x => x[0].startsWith('c/') && !x[1].del).length >= n) || 'GM yollamadı: ' + G.Net.sent.map(x => x[0]).join();
+  });
+  await test('GM: kayıtlı sahneler ve notlar yenilemeden sonra durur, yedekten dönülür, silinen karakter geri gelir', async () => {
+    const ns = NSX(); localStorage.setItem(ns + 'dm.pid', 'pgmb'); localStorage.setItem(ns + 'dm.me.' + ROOM, JSON.stringify({ pid: 'pgmb', name: 'GM', role: 'gm' })); let w = await openRaw(ns); const A = () => w.App;
+    await sleep(700); A().closeDialog(); A().setChar(makeChar(w, 'cbk', { ownerName: 'Z', name: 'Yedekli' })); A().S.scenes = [{ id: 's1', name: 'Han', ts: 1, map: null, grid: { on: true, size: 70 }, fog: null, toks: [] }]; A().S.gnotes = 'gizli plan'; A().saveGM(); A().save();
+    w = await again(w); await sleep(700); w.App.closeDialog(); if (w.App.S.scenes.length !== 1 || w.App.S.gnotes !== 'gizli plan') return 'sahne ya da not kayboldu';
+    if (w.Net.sent.some(y => JSON.stringify(y).includes('gizli plan'))) return 'GM notu ağa gitti';
+    if (!w.App.Session.backup('test')) return 'yedek alınmadı'; w.App.delChar('cbk'); if (w.App.S.chars.cbk) return 'silinmedi';
+    w.App.Session.untrash('cbk'); if (!w.App.S.chars.cbk || w.App.S.chars.cbk.v <= 2) return 'silinen karakter geri gelmedi';
+    w.App.delChar('cbk'); const id = w.App.Session.backups.find(b => b.why === 'test').id; w.App.Session.restore(id); await sleep(80); w.document.querySelector('#dialog button[value=yes]').click();
+    const ok = await until(() => w.App.S.chars.cbk && w.App.S.chars.cbk.name === 'Yedekli'); w.frameElement.remove(); return ok || 'yedekten dönmedi';
+  });
+  await test('Yarım kalan karakter saklanır ve kaldığı yerden açılır', async () => {
+    const W = P.App.Wizard, q = s => P.document.querySelector('#wizard ' + s); P.App.closeDialog(); W.start(); q('[data-wz=scratch]').click(); await sleep(30); const n = q('[data-wz-in=name]'); [...P.document.querySelectorAll('#wizard [data-wz=go]')].pop().click(); await sleep(30);
+    q('[data-wz=setname]').click(); const nm = q('[data-wz-in=name]').value; await sleep(500); q('[data-wz=close]').click(); await sleep(50); W.start(); await sleep(150); const b = q('[data-wz=draft]'); if (!b) return 'taslak görünmüyor'; b.click(); await sleep(50);
+    const ok = q('[data-wz-in=name]') && q('[data-wz-in=name]').value === nm; q('[data-wz=save]').click(); await sleep(80); P.App.closeDialog(); const d = await P.App.Session.draft(); return (ok && !d) || (ok ? 'kayıttan sonra taslak silinmedi' : 'ad kayboldu');
+  });
+  await test('Arama: ek, yazım hatası ve soru biçimiyle bulur; GM içeriği oyuncuya çıkmaz', async () => {
+    const top = (w, q) => w.App.Search.query(q).slice(0, 4).map(x => x.n).join(' | ');
+    for (const [q, want] of [['kilic', 'Kılıç'], ['siperin', 'Siper'], ['ates topuu', 'Ateş Topu'], ['avantajj', 'Avantaj']]) if (!top(P, q).includes(want)) return q + ' → ' + top(P, q);
+    if (!top(G, 'goblin').includes('Goblin')) return 'goblin → ' + top(G, 'goblin'); if (P.App.Search.pool().some(x => ['gm', 'mon', 'map', 'snd', 'os'].includes(x.kind) || (x.kind === 'rule' && x.cat === 'gm'))) return 'oyuncuya GM içeriği çıkıyor';
+    return P.App.Search.query('zzqqxxw').length === 0 || 'olmayan kelimeye sonuç verdi';
+  });
+  await test('Oyunculara göster: herkese ya da tek kişiye kart açılır', async () => {
+    const box = P.document.querySelector('#hand'); const base = () => Object.assign(clone(P.App.S.meta), { v: P.App.S.meta.v + 1 }); const own = P.App.myChars()[0].id;
+    await recv(P, 'm', Object.assign(base(), { hand: { id: 'h1', t: 'Mektup', x: '<img src=x onerror=1>', to: 'cbaska' } })); if (!box.hidden) return 'başkasına gösterilen kart açıldı';
+    await recv(P, 'm', Object.assign(base(), { hand: { id: 'h2', t: 'Mektup', x: '<img src=x onerror=1>', to: own } })); if (box.hidden || box.querySelector('img')) return 'kart açılmadı ya da metin güvenli yazılmadı';
+    box.querySelector('[data-gmt=handok]').click(); return box.hidden || 'kapanmadı';
+  });
+
+  // ---- Kod incelemesinde bulunan hatalar geri gelmesin ----
+  SEC = 5;
+  const seed = (ns, pid, name, role) => { localStorage.setItem(ns + 'dm.pid', pid); if (name) localStorage.setItem(ns + 'dm.me.' + ROOM, JSON.stringify({ pid, name, role: role || 'player' })); };
+  const META = { v: 3, title: 'Test', grid: { on: true, size: 70, ox: 0, oy: 0 }, map: null };
+  await test('Giriş ekranındayken gelen zar ve zar isteği hata vermez, sonraki mesajlar işlenir', async () => {
+    const w = await openRaw(NSX()); await recv(w, 'm', META); await recv(w, 'c/cg', makeChar(w, 'cg', { owner: 'pq', ownerName: 'Q', v: 4 }));
+    await recv(w, 'e/roll', { id: 'rgate1', ts: Date.now(), by: 'pq', byName: 'Q', title: 'Algı', lines: [{ label: 'd20', dice: [12], total: 12 }] }); await recv(w, 'e/ask', { id: 'aske1', k: 'init', to: ['cg'], ts: Date.now() });
+    await recv(w, 'm', Object.assign({}, META, { v: 4, title: 'Sonraki' })); const ok = w.App.S.meta.title === 'Sonraki'; w.frameElement.remove(); return ok || 'mesajlar durdu';
+  });
+  await test('Aynı masa iki sekmede açıkken eski sekme sahneleri, notları ve yedekleri ezmez', async () => {
+    const ns = NSX(); seed(ns, 'pgm2', 'GM', 'gm'); const a = await openRaw(ns), b = await openRaw(ns); await sleep(700); a.App.closeDialog(); b.App.closeDialog();
+    a.App.S.scenes = [{ id: 's9', name: 'Kule', ts: 1, map: null, grid: { on: true, size: 70 }, fog: null, toks: [] }]; a.App.S.gnotes = 'yeni plan'; await a.App.saveGM(); a.App.setChar(makeChar(a, 'cy', { name: 'Y' })); a.App.Session.backup('elle');
+    if (!await until(() => b.App.S.gnotes === 'yeni plan' && b.App.S.scenes.length === 1 && b.App.Session.backups.some(x => x.why === 'elle'))) return 'ikinci sekme yeni hali almadı';
+    a.frameElement.remove(); await recv(b, 't/tq', { id: 'tq', kind: 'npc', name: 'G', x: 1, y: 1, v: 1 }); await b.App.save.now(); const c = await again(b); await sleep(500); const ok = c.App.S.scenes.length === 1 && c.App.S.gnotes === 'yeni plan'; c.frameElement.remove(); return ok || 'sahne ya da not ezildi';
+  });
+  await test('"Bu cihaz beni unutsun": sonraki kişi öncekinin karakterine sormadan girmez', async () => {
+    const ns = NSX(); seed(ns, 'portak', 'Ada'); let w = await openRaw(ns); const f = w.frameElement; await recv(w, 'm', META); await recv(w, 'c/cu', makeChar(w, 'cu', { owner: 'portak', ownerName: 'Ada', name: 'Lira', v: 4 })); w.App.closeDialog(); w.App.Wizard.close();
+    w.App.Session.leave(); await sleep(80); w.document.querySelector('#dialog button[value=forget]').click(); await sleep(900); if (localStorage.getItem(ns + 'dm.me.' + ROOM)) return 'ad unutulmadı'; if ((localStorage.getItem(ns + 'dm.rooms') || '').includes(ROOM)) return 'masa listede kaldı';
+    f.remove(); w = await openRaw(ns); const q = s => w.document.querySelector(s); await sleep(200); if (!q('#gate form [name=name]')) return 'giriş ekranı yok'; if (q('#gate form [name=name]').value) return 'eski ad kutuda duruyor'; q('#gate form [name=name]').value = 'Mert'; q('.joinbtn').click();
+    if (!await until(() => q('#dialog').open && q('#dialog [value=new]'))) return 'sorulmadı'; q('#dialog [value=new]').click(); if (!await until(() => w.App.S.me)) return 'girilmedi'; await sleep(200);
+    const c = w.App.S.chars.cu, ok = !c.owner && c.ownerName === 'Ada' && !w.App.myChars().length; w.frameElement.remove(); return ok || 'karakter yeni kişide kaldı: ' + c.owner;
+  });
+  await test('Bağlantı yavaşken seçilen karakter o an oynanıyorsa almadan önce sorulur', async () => {
+    const w = await openRaw(NSX()), q = s => w.document.querySelector(s); await recv(w, 'm', META); await recv(w, 'c/cz', makeChar(w, 'cz', { owner: 'pzey', ownerName: 'Zey', name: 'Mira', v: 4 })); w.App.synced = false;
+    const b = q('[data-gate=claim][data-id=cz]'); if (!b.textContent.includes('Boşta')) return 'hazırlık yanlış'; b.click(); await sleep(60); w.App.synced = true; w.App.whenSynced && w.App.whenSynced(); w.App.whenSynced = null; await pres(w, 'pzey', 'Zey', 1);
+    if (!await until(() => q('#dialog').open)) return 'sorulmadı'; const ok = w.App.S.chars.cz.owner === 'pzey'; w.frameElement.remove(); return ok || 'karakter sorulmadan alındı';
+  });
+  await test('Yedeğe dönünce karakterin sahibi değişmez, sonradan kurulan karakter silinmez', async () => {
+    const ns = NSX(); seed(ns, 'pgm3', 'GM', 'gm'); const w = await openRaw(ns), A = w.App; await sleep(700); A.closeDialog(); A.setChar(makeChar(w, 'ca', { owner: 'peski', ownerName: 'Ali', name: 'Ark' })); if (!A.Session.backup('ilk')) return 'yedek yok';
+    const c = A.deep(A.S.chars.ca); c.owner = 'pyeni'; c.notes = 'sonra'; A.setChar(c); A.setChar(makeChar(w, 'cson', { owner: 'pcan', ownerName: 'Can', name: 'Tuna' })); w.Net.sent.length = 0; A.Session.restore(A.Session.backups.find(b => b.why === 'ilk').id); await sleep(80); w.document.querySelector('#dialog button[value=yes]').click();
+    if (!await until(() => A.S.chars.ca && A.S.chars.ca.notes !== 'sonra')) return 'yedeğe dönmedi'; const ok = A.S.chars.ca.owner === 'pyeni' && A.S.chars.cson && !w.Net.sent.some(x => x[0] === 'c/cson' && x[1] && x[1].del); w.frameElement.remove(); return ok || 'sahip geri alındı ya da yeni karakter silindi';
+  });
+  await test('Yalnızca diskte duran resim istenince ve sunucuda eksikse yollanır', async () => {
+    const ns = NSX(); seed(ns, 'pgm4', 'GM', 'gm'); const w = await openRaw(ns), A = w.App; await sleep(700); A.closeDialog(); const id = 'iresim1', url = 'data:image/jpeg;base64,' + 'A'.repeat(200);
+    await A.IDB.set('img:' + id, url); const m = A.deep(A.S.meta); m.hand = { id: 'h7', t: 'Mektup', x: '', img: id, to: '' }; A.setMeta(m); delete A.S.imgs[id]; w.Net.sent.length = 0; const sent = () => w.Net.sent.some(x => x[0] === 'i/' + id + '/m');
+    await recv(w, 'e/need', { img: id }); if (!await until(sent)) return 'istenince yollanmadı'; delete A.S.imgs[id]; A.S.seen = {}; w.Net.sent.length = 0; A.int.keeperSync(); const ok = await until(sent); w.frameElement.remove(); return ok || 'sunucuda eksikken yollanmadı';
+  });
+  await test('Giriş ekranındayken karakterin sahibi değişirse hata çıkmaz', async () => {
+    const w = await openRaw(NSX()); let e = ''; w.addEventListener('unhandledrejection', x => { e = String(x.reason); }); await recv(w, 'm', META); await recv(w, 'c/cd', makeChar(w, 'cd', { owner: 'p1a', ownerName: 'A', v: 4 }));
+    await recv(w, 'c/cd', makeChar(w, 'cd', { owner: 'p2b', ownerName: 'B', v: 5, by: 'p2b' })); await sleep(60); const ok = w.App.S.chars.cd.owner === 'p2b'; w.frameElement.remove(); return e || ok || 'değişiklik işlenmedi';
+  });
+  await test('Canı tam karakterde aynı anda iki hasar: ikisi de sayılır', async () => {
+    const base = makeChar(G, 'cfull', { owner: PLAYER.pid, by: PLAYER.pid }); base.hp.cur = null; const max = G.R.compute(base).maxHp; await recv(G, 'c/cfull', base);
+    const mine = G.App.deep(G.App.S.chars.cfull); mine.hp.cur = max - 5; G.App.setChar(mine); const th = clone(base); th.hp.cur = max - 3; th.v = 2; th.by = PLAYER.pid; await recv(G, 'c/cfull', th); const r = G.App.S.chars.cfull.hp.cur; return r === max - 8 || r + ' (beklenen ' + (max - 8) + ')';
+  });
+
   const pass = results.filter(r => r.ok).length;
   document.title = (pass === results.length ? 'PASS ' : 'FAIL ') + pass + '/' + results.length;
-  const sum = document.createElement('p'); sum.innerHTML = '<b>' + document.title + '</b>'; out.after(sum);
-})().catch(e => { document.title = 'FAIL setup'; document.getElementById('out').textContent = 'Kurulum hatası: ' + e.message; });
+  const sum = document.createElement('p'); sum.innerHTML = '<b>' + document.title + '</b>'; out.after(sum); window.__done = 1;
+})().catch(e => { (window.__results = window.__results || []).push({ name: 'Kurulum', ok: false, detail: e.message }); window.__done = 1; document.title = 'FAIL setup'; document.getElementById('out').textContent = 'Kurulum hatası: ' + e.message; });
 </script>
 </body>
 </html>

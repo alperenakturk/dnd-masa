@@ -55,7 +55,7 @@
     const p = c.owner && S.pres[c.owner];
     // Seçicideki çiplerde her karakterin sahibinin adı da yazıyor.
     const owners = Object.values(S.chars).map(x => x.owner && S.pres[x.owner] ? S.pres[x.owner].name || '' : '');
-    return JSON.stringify([c.id, onMap, p ? p.name : '', Object.keys(S.chars).length, owners]);
+    return JSON.stringify([c.id, onMap, p ? p.name + App.isOn(p) : '', Object.keys(S.chars).length, owners]);
   }
   Sh.stale = () => { const el = document.getElementById('tab-sheet'); return !!el && el.dataset.sig !== extSig(); };
   Sh.current = currentChar;
@@ -121,6 +121,7 @@
   };
   S_.feats = (c, o, ed) => `${o.res.length ? `<div class="reslist">${o.res.map(r => resRow(c, r, ed)).join('')}</div>` : ''}
       <div class="featlist">${o.feats.map(f => `<details class="feat"><summary><b>${esc(f.n)}</b><small>${esc(f.src)}</small>${f.roll && ed ? `<button class="btn small" data-sh="froll" data-n="${esc(f.n)}">At</button>` : ''}</summary><p>${esc(f.d)}</p></details>`).join('')}</div>`;
+  const persHTML = c => { const l = App.Wizard.PERS.filter(([k]) => typeof (c.pers || {})[k] === 'string' && c.pers[k]); return l.length ? `<dl class="persview">${l.map(([k, n]) => `<div><dt>${n}</dt><dd>${esc(c.pers[k])}</dd></div>`).join('')}</dl>` : ''; };
   S_.about = function (c, o, ed) {
     const b = App.canBuild(c);
     return `<div class="about"><img class="full" src="${App.fullURL(c)}" alt="${esc(c.name)}"><div>
@@ -128,7 +129,7 @@
         ${b ? `<div class="btnrow col"><button class="btn" data-sh="look">Görünüşü değiştir</button><button class="btn" data-sh="edit">Karakteri düzenle</button>
           ${o.lvl < (D.MAX_LEVEL || 5) && (App.isGM() || !+App.opt('lvl') || o.lvl < +App.opt('lvl')) ? `<button class="btn" data-sh="levelup">Seviye ${o.lvl + 1} yap</button>` : ''}</div>` : '<p class="muted small">GM karakter değişikliklerini kilitledi.</p>'}
         <button class="linkbtn" data-info="species:${c.species}">${esc(o.sp.n)} hakkında</button> · <button class="linkbtn" data-info="class:${c.cls}">${esc(o.cl.n)} hakkında</button></div></div>
-      <label class="field">Hikâyen ve notların<textarea class="notes" rows="7" data-sh-in="notes" placeholder="Nereden geldin, neyin peşindesin? Oyunda duyduğun isimleri de buraya yaz." ${ed ? '' : 'disabled'}>${esc(c.notes)}</textarea></label>
+      ${persHTML(c)}<label class="field">Hikâyen ve notların<textarea class="notes" rows="7" data-sh-in="notes" placeholder="Nereden geldin, neyin peşindesin? Oyunda duyduğun isimleri de buraya yaz." ${ed ? '' : 'disabled'}>${esc(c.notes)}</textarea></label>
       ${App.isGM() ? '<div class="btnrow"><button class="btn" data-sh="owner">Kimin karakteri…</button><button class="btn danger-q" data-sh="delete">Karakteri sil</button></div>' : ''}`;
   };
   Sh.sectionHTML = function (k, c) { const o = R.compute(c); return S_[k](c, o, App.canEditChar(c)); };
@@ -180,7 +181,7 @@
         <button class="sh-avb" data-sh="sec" data-k="about" aria-label="Görünüş"><img class="sh-av" src="${App.avatarURL(c)}" alt=""></button>
         <div class="sh-id"><h2>${esc(c.name || 'İsimsiz')}</h2>
           <p>Seviye ${o.lvl} ${esc(o.sp.n)}${c.lineage && o.sp.lineages && o.sp.lineages[c.lineage] ? ' (' + esc(o.sp.lineages[c.lineage][0]) + ')' : ''} ${esc(o.cl.n)}</p>
-          <p class="muted small">${gm ? (c.owner ? 'Oyuncu: ' + esc((S.pres[c.owner] && S.pres[c.owner].name) || c.ownerName || '?') : 'NPC / GM') : esc(o.bg.n)}</p>
+          <p class="muted small">${gm ? (c.npc ? '' : 'Oyuncu: ') + esc(App.ownerLabel(c)) : esc(o.bg.n)}</p>
           ${App.hpBar(hp, o.maxHp)}</div>
       </section>
       ${miss.length && App.canBuild(c) ? `<div class="note warnbox"><b>Eksik seçimlerin var:</b> ${miss.map(esc).join(', ')}.<div class="btnrow"><button class="btn small primary" data-sh="fill">Benim için tamamla</button><button class="btn small" data-sh="edit">Kendim seçeyim</button></div></div>` : ''}
@@ -416,10 +417,10 @@
       case 'init': App.rollInitFor(c); break;
       case 'delete': if (await App.confirm('Karakteri sil?', (c.name || 'Bu karakter') + ' ve haritadaki tokenı silinecek.', 'Sil')) { App.delChar(c.id); S.ui.charId = null; } break;
       case 'owner': {
-        const opts = Object.entries(S.pres).filter(([, p]) => p.name && p.role !== 'gm');
-        const v = await App.dialog(`<form method="dialog" class="dlg"><h3>Bu karakter kimin?</h3><p>Seçtiğin oyuncu bu karakteri kendi telefonundan yönetebilir.</p><div class="btnrow col">${opts.map(([pid, p]) => `<button class="btn" value="${pid}">${esc(p.name)}${App.isOn(p) ? '' : ' (çevrimdışı)'}</button>`).join('')}<button class="btn" value="__npc">Kimse (NPC / GM yönetir)</button></div><div class="btnrow end"><button class="btn ghost" value="">Vazgeç</button></div></form>`);
+        const opts = App.players().filter(([, p]) => p.role !== 'gm');
+        const v = await App.dialog(`<form method="dialog" class="dlg"><h3>Bu karakter kimin?</h3><p>Seçtiğin oyuncu bu karakteri kendi telefonundan yönetebilir.</p><div class="btnrow col">${opts.map(([pid, p]) => `<button class="btn" value="${pid}">${esc(p.name)}${App.isOn(p) ? '' : ' (şu an yok)'}</button>`).join('')}<button class="btn" value="__free">Boşta (isteyen oyuncu seçsin)</button><button class="btn" value="__npc">NPC (GM yönetir)</button></div><div class="btnrow end"><button class="btn ghost" value="">Vazgeç</button></div></form>`);
         if (!v || !S.chars[c.id]) break;
-        const x = deep(S.chars[c.id]); if (v === '__npc') { x.owner = null; x.ownerName = ''; x.npc = true; } else { x.owner = v; x.ownerName = (S.pres[v] || {}).name || ''; x.npc = false; } App.setChar(x); break;
+        const x = deep(S.chars[c.id]); if (v === '__npc') { x.owner = null; x.ownerName = ''; x.npc = true; } else if (v === '__free') { x.owner = null; x.npc = false; } else { x.owner = v; x.ownerName = (S.pres[v] || {}).name || ''; x.npc = false; } App.setChar(x); break;
       }
       case 'dmg': case 'heal': case 'temp': {
         const inp = $('[data-sh-in="amt"]', b.closest('.hpbox') || document), amt = Math.abs(parseInt((inp || {}).value, 10) || 0); if (inp) { inp.value = ''; inp.blur(); }

@@ -9,7 +9,7 @@
 
   // Test için: ?ns=x ile aynı tarayıcıda ayrı bir kişi gibi davranılır.
   const NS = (new URLSearchParams(location.search).get('ns') || '').replace(/[^a-z0-9]/gi, '').slice(0, 12);
-  const App = window.App = { $, $$, esc, uid, deep, mounts: {} };
+  const App = window.App = { $, $$, esc, uid, deep, NS, mounts: {}, int: {} };
   const S = App.S = {
     room: '', broker: 0, me: null,
     meta: { v: 0, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' },
@@ -37,10 +37,19 @@
   };
   App.IDB = IDB;
   let saveT = 0;
-  App.save = function () {
-    clearTimeout(saveT);
-    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead, base: S.base, pend: S.pend, scenes: S.scenes }), 400);
+  App.save = function () { clearTimeout(saveT); saveT = setTimeout(App.save.now, 400); };
+  App.save.now = function () {
+    clearTimeout(saveT); saveT = 0; if (!S.room) return;
+    if (App.Session) { if (S.me) App.Session.remember(); App.Session.keepMine(); }
+    return IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead, base: S.base, pend: S.pend });
   };
+  // GM'in sahneleri ve notları ayrı kayıtta durur, yalnızca değişince yazılır: açık unutulmuş eski bir sekme yenilerini ezemesin.
+  App.gmEdit = 0;
+  App.saveGM = function () { if (!S.room) return; App.gmEdit++; return IDB.set('gm:' + S.room, { scenes: S.scenes, gnotes: S.gnotes || '' }).then(() => App.Session && App.Session.tell()); };
+
+  // Sayfa kapanırken ya da telefon başka uygulamaya geçerken bekleyen kaydı hemen yaz.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && saveT) App.save.now(); });
+  addEventListener('pagehide', () => { if (saveT) App.save.now(); });
 
   const ID_RE = /^[a-z0-9_-]{1,40}$/i, IMG_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
   // ---------- Kimlik ----------
@@ -57,9 +66,9 @@
     const cur = App.opt('turnMove') && S.init.started && S.init.list[S.init.turn];
     return !cur || cur.charId === t.charId;
   };
-  App.myChars = () => Object.values(S.chars).filter(c => c.owner === S.me.pid);
+  App.myChars = () => (S.me ? Object.values(S.chars).filter(c => c.owner === S.me.pid) : []);
   // GM ayarları: masadaki herkes için ortak, haritayla birlikte gider.
-  App.OPTS = { lvl: 1, wound: 1, monName: 1, monInit: 1, partyHp: 1, seeRolls: 1, move: 1, turnMove: 0, ping: 1, edit: 1, items: 1, autoPlace: 1 };
+  App.OPTS = { lvl: 1, wound: 1, monName: 1, monInit: 1, partyHp: 1, seeRolls: 1, move: 1, turnMove: 0, ping: 1, edit: 1, items: 1, autoPlace: 1, claim: 1 };
   App.opt = k => { const s = S.meta.set; return s && s[k] !== undefined ? s[k] : App.OPTS[k]; };
   App.setOpt = (k, v) => { const m = deep(S.meta); m.set = Object.assign({}, m.set, { [k]: v }); App.setMeta(m); };
 
@@ -109,8 +118,17 @@
     }
     return l; // ikisi de aynı yazıyı farklı değiştirdi: bu cihazdakini tut
   }
+  // "Can tam" durumu boş (null) saklanır; biri sayıya çevirdiyse hepsini sayıya çevir ki iki hasar da sayılsın.
+  function fullHp(l) {
+    if (!l.some(c => c && c.hp && typeof c.hp.cur === 'number')) return l;
+    return l.map(c => { if (!c || !c.hp || typeof c.hp.cur === 'number') return c; try { const x = deep(c); x.hp.cur = R.compute(x).maxHp; return x; } catch (e) { return c; } });
+  }
   App._mergeVal = mergeVal;
   function onCharMsg(path, id, data) {
+    const was = S.chars[id]; takeChar(path, id, data);
+    const now = S.chars[id]; if (was && now && was !== now && (was.owner || '') !== (now.owner || '') && App.Session) App.Session.moved(was, now, data.by);
+  }
+  function takeChar(path, id, data) {
     const local = S.chars[id], pend = S.pend[path], me = S.me && S.me.pid;
     if (pend && local) {
       const bv = (S.base[path] && S.base[path].v) || 0, v = data.v || 0;
@@ -124,7 +142,7 @@
       // Tabandan eski ya da aynı sürüm: geç gelmiş eski mesaj, birleştirme.
       if (S.base[path] && v <= bv) return;
       // Bizim onaylanmamış değişikliğimiz varken başkasınınki geldi: birleştir ve yeniden yolla.
-      const m = mergeVal(S.base[path] || data, local, data);
+      const m = mergeVal(...fullHp([S.base[path] || data, local, data]));
       m.id = id; m.v = Math.max(local.v || 0, data.v || 0) + 1; m.by = me;
       S.base[path] = data; S.chars[id] = m; S.pend[path] = m.v; Net.pub(path, m); changed(); return;
     }
@@ -137,6 +155,7 @@
     S.dead[path] = v; delete S.pend[path]; delete S.base[path]; Net.pub(path, { del: 1, v });
   }
   App.delChar = function (id) {
+    if (App.isGM() && App.Session) App.Session.toTrash(S.chars[id]);
     kill('c/' + id, S.chars[id]); delete S.chars[id];
     Object.values(S.toks).forEach(t => { if (t.charId === id) App.delTok(t.id, true); });
     S.init.list = S.init.list.filter(e => e.charId !== id); App.setInit(S.init, true);
@@ -158,7 +177,7 @@
   App.deleteImg = function (id) {
     const d = S.imgs[id]; const n = d ? Math.ceil(d.length / CHUNK) : (S.imgParts[id] && S.imgParts[id].n) || 0;
     Net.del('i/' + id + '/m'); for (let k = 0; k < n; k++) Net.del('i/' + id + '/' + k);
-    if (App.sceneImgs().has(id)) return;
+    if (App.sceneImgs().has(id) || (App.Session && App.Session.keepsImg(id))) return;
     delete S.imgs[id]; IDB.del('img:' + id);
   };
   App.sceneImgs = () => new Set((S.scenes || []).map(x => x.map && x.map.img).filter(Boolean));
@@ -185,7 +204,7 @@
     if (P.n && Object.keys(P.parts).length >= P.n) {
       let s = ''; for (let i = 0; i < P.n; i++) { if (P.parts[i] == null) return; s += P.parts[i]; }
       if (IMG_RE.test(s) && S.imgs[id] !== s) { S.imgs[id] = s; IDB.set('img:' + id, s); App.render(); }
-      delete S.imgParts[id];
+      delete S.imgParts[id]; needSent[id] = Date.now();
     }
   }
   App.processImage = async function (file, maxSide, square, quality) {
@@ -210,10 +229,16 @@
 
   // ---------- Mesaj alma ----------
   function accept(local, inc) { return !local || (inc.v || 0) >= (local.v || 0); }
+  let healT = 0, mAt = 0;
   function onMsg(path, data) {
     const seg = path.split('/');
     const vv = data && data.v ? data.v : 0;
-    if (seg[0] !== 'e' && seg[0] !== 'i' && seg[0] !== 'p') S.seen[path] = data ? vv : -1;
+    if (seg[0] !== 'e' && seg[0] !== 'i' && seg[0] !== 'p') {
+      S.seen[path] = data ? vv : -1; if (path === 'm') mAt = Date.now();
+      // Sunucuya bizdekinden eski bir hal yazıldıysa (ör. uzun süre kopuk kalmış bir telefon) birazdan yenisini yolla.
+      const mine = seg[0] === 'm' ? S.meta : seg[0] === 'init' ? S.init : seg[0] === 'c' ? S.chars[seg[1]] : seg[0] === 't' ? S.toks[seg[1]] : null;
+      if (App.synced && ((mine && (mine.v || 0) > vv) || (data && !data.del && S.dead[path] > vv))) { clearTimeout(healT); healT = setTimeout(() => { if (Net.status === 'online') keeperSync(); }, 2500); }
+    }
     switch (seg[0]) {
       case 'm': if (data && accept(S.meta, data)) { S.meta = data; changed(); } break;
       case 't': case 'c': if (!ID_RE.test(seg[1] || '') || (data && !data.del && data.id !== seg[1])) break;
@@ -223,7 +248,8 @@
         if (!data) { if (S.toks[seg[1]]) { delete S.toks[seg[1]]; changed(); } } else if (accept(S.toks[seg[1]], data)) { S.toks[seg[1]] = data; changed('board'); } break;
       case 'init': if (data && Array.isArray(data.list) && accept(S.init, data)) { data.list = data.list.filter(e => e && ID_RE.test(e.id || '')).map(e => Object.assign(e, { n: Math.round(+e.n) || 0, name: String(e.name || '?') })); data.turn = Math.max(0, Math.round(+data.turn) || 0); data.round = Math.max(1, Math.round(+data.round) || 1); S.init = data; changed(); } break;
       case 'log': if (data && Array.isArray(data.list)) { mergeLog(data.list); changed('log'); } break;
-      case 'p': if (data && ID_RE.test(seg[1] || '')) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); if (S.me && seg[1] === S.me.pid && !data.on && Net.status === 'online') setTimeout(announce, 300); } break;
+      case 'p': if (!data) { if (S.pres[seg[1]] && !(S.me && seg[1] === S.me.pid)) { delete S.pres[seg[1]]; changed('pres'); } break; }
+        if (data && ID_RE.test(seg[1] || '')) { S.pres[seg[1]] = Object.assign({}, S.pres[seg[1]], data); changed('pres'); if (S.me && seg[1] === S.me.pid && !data.on && Net.status === 'online') setTimeout(announce, 300); } break;
       case 'i': if (!ID_RE.test(seg[1] || '')) break; onImgPart(seg[1], seg[2], data); if (seg[2] === 'm') S.seen['i/' + seg[1]] = data ? 1 : -1; break;
       case 'e':
         if (!data) break;
@@ -231,7 +257,13 @@
         if (seg[1] === 'init' && App.isGM() && typeof data.charId === 'string' && S.chars[data.charId] && isFinite(data.n)) {
           App.addInit({ name: String(data.name || '?').slice(0, 30), n: Math.round(+data.n), charId: data.charId, dex: Math.round(+data.dex) || 0 });
         }
-        if (seg[1] === 'need' && App.isGM() && data.img && S.imgs[data.img] && !(Date.now() - (needSent[data.img] || 0) < 20000)) { needSent[data.img] = Date.now(); App.publishImg(data.img); }
+        // Eksik görseli GM yollar; GM yoksa elinde olan bir başkası.
+        if (seg[1] === 'need' && typeof data.img === 'string' && ID_RE.test(data.img)) loadRef(data.img).then(ok => {
+          const late = () => Date.now() - (needSent[data.img] || 0) < 20000; if (!ok || late()) return;
+          const send = () => { needSent[data.img] = Date.now(); App.publishImg(data.img); };
+          if (App.isGM()) send(); else if (!gmOnline()) setTimeout(() => { if (!late()) send(); }, 1000 + R.rnd(4000));
+        });
+        if (seg[1] === 'need' && data.all) sendAll();
         if (seg[1] === 'ping') App.Board && App.Board.ping(data);
         if (seg[1] === 'ask' && App.receiveAsk) App.receiveAsk(data);
         if (seg[1] === 'next' && App.isGM() && S.init.started) { const cur = S.init.list[S.init.turn]; if (cur && cur.id === data.id) App.nextTurn(1); }
@@ -296,12 +328,35 @@
     parts.forEach(([p, o]) => { if (o && (o.v || 0) > 0 && !(S.seen[p] >= (o.v || 0))) Net.pub(p, o); });
     Object.entries(S.dead).forEach(([p, v]) => { if (!(S.seen[p] >= v)) Net.pub(p, { del: 1, v }); });
     const imgs = gm ? App.refImgs() : App.myChars().map(c => c.avatar && c.avatar.img).filter(Boolean);
-    imgs.forEach(id => { if (S.imgs[id] && !(S.seen['i/' + id] > 0)) App.publishImg(id); });
-    if (gm) pubLog();
+    imgs.forEach(id => { if (!(S.seen['i/' + id] > 0)) loadRef(id).then(ok => { if (ok && Net.status === 'online' && !(S.seen['i/' + id] > 0)) App.publishImg(id); }); });
+    if (gm) pubLog(); else if (!S.seen.m && S.meta.v && !gmOnline()) { clearTimeout(rescueT); rescueT = setTimeout(rescue, 4000 + R.rnd(5000)); }
   }
+  // Masada kullanılan ama bu sayfada hiç gösterilmemiş görsel (ör. oyunculara gösterilen resim) yalnızca diskte olabilir.
+  async function loadRef(id) { if (S.imgs[id]) return true; if (!App.refImgs().includes(id)) return false; const d = await IDB.get('img:' + id); if (d) S.imgs[id] = d; return !!d; }
+  // Ücretsiz sunucu kayıtları silmiş olabilir. GM yoksa elinde masa olan ilk cihaz, sunucuda hiç izi olmayanları geri koyar.
+  let rescueT = 0;
+  function rescue() {
+    if (Net.status !== 'online' || S.seen.m || gmOnline()) return;
+    const none = p => S.seen[p] === undefined;
+    if (none('m')) Net.pub('m', S.meta); if (none('init') && S.init.v) Net.pub('init', S.init);
+    Object.values(S.toks).forEach(t => none('t/' + t.id) && Net.pub('t/' + t.id, t));
+    Object.values(S.chars).forEach(c => none('c/' + c.id) && Net.pub('c/' + c.id, c));
+    App.refImgs().forEach(id => { if (S.imgs[id] && !(S.seen['i/' + id] > 0)) App.publishImg(id); });
+  }
+  // Bağlandık ama sunucudan masa gelmedi: kayıtları saklamıyor olabilir. Masadakilerden iste.
+  let askT = 0, sentAll = 0;
+  App.askAll = function () { clearTimeout(askT); askT = setTimeout(() => { if (Net.status === 'online' && !S.seen.m && !(S.me && App.isGM())) Net.event('e/need', { all: 1 }); }, 2000); };
+  function sendAll() {
+    if (!S.me || !S.meta.v || Date.now() - sentAll < 8000) return; const t = sentAll = Date.now();
+    setTimeout(announce, 200 + R.rnd(1200));
+    if (App.isGM()) { S.seen = {}; keeperSync(); return; }
+    setTimeout(() => { if (gmOnline() || mAt > t) return; S.seen = {}; rescue(); }, 1500 + R.rnd(4000));
+  }
+  const gmOnline = App.gmOnline = () => Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
   App.refImgs = function () {
     const s = new Set();
     if (S.meta.map && S.meta.map.img) s.add(S.meta.map.img);
+    if (S.meta.hand && S.meta.hand.img) s.add(S.meta.hand.img);
     Object.values(S.toks).forEach(t => t.img && s.add(t.img));
     Object.values(S.chars).forEach(c => c.avatar && c.avatar.img && s.add(c.avatar.img));
     return [...s];
@@ -319,6 +374,7 @@
     App.receiveRoll(r);
   };
   App.receiveRoll = function (r) {
+    if (!S.me) return; // henüz giriş ekranında; geçmiş zarlar girince "log" ile gelir
     cleanRoll(r);
     if (S.log.some(x => x.id === r.id)) return;
     S.log.push(r); if (S.log.length > 80) S.log.shift();
@@ -434,7 +490,7 @@
   App.addInit = function (entry, direct) {
     if (App.isGM() && entry.charId) { const q = S.sent.find(x => x.k === 'init' && x.to.includes(entry.charId)); if (q) q.res[entry.charId] = Math.round(+entry.n); } // istenen inisiyatif geldi
     // Oyuncular aynı anda atınca birbirinin kaydını ezmesin: sırayı yalnızca GM yazar.
-    const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
+    const gmOn = gmOnline();
     if (!direct && !App.isGM() && gmOn && Net.status === 'online') {
       Net.event('e/init', entry);
       const has = () => S.init.list.some(e => e.charId === entry.charId && e.n === entry.n);
@@ -548,7 +604,7 @@
     const imgs = {};
     for (const id of new Set([...App.refImgs(), ...App.sceneImgs()])) { const u = S.imgs[id] || await IDB.get('img:' + id); if (u) imgs[id] = u; }
     const meta = deep(S.meta); delete meta.gk; // şifre özeti yedeğe yazılmaz
-    const data = { app: 'dnd-masa', version: 2, exportedAt: new Date().toISOString(), room: S.room, meta, scenes: S.scenes, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), imgs };
+    const data = { app: 'dnd-masa', version: 2, exportedAt: new Date().toISOString(), room: S.room, meta, gnotes: S.gnotes || '', scenes: S.scenes, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), imgs };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     const d = new Date(); a.download = `masa-${S.room}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
@@ -560,29 +616,37 @@
     try { data = JSON.parse(await file.text()); } catch (e) { return App.toast('Bu dosya okunamadı. Masa yedeği (JSON) seçtiğinden emin ol.', 'err'); }
     if (!data || data.app !== 'dnd-masa' || typeof data.chars !== 'object') return App.toast('Bu dosya bir masa yedeği değil.', 'err');
     if (!await App.confirm('Yedeği geri yükle?', 'Masadaki harita, karakterler ve tokenlar bu dosyadakilerle değiştirilecek. Herkes yeni hali görecek.', 'Geri yükle')) return;
+    App.Session.backup('dosyadan yüklemeden önce'); App.applyBackup(data);
+  }
+  App.applyBackup = function (data) {
     const okId = id => typeof id === 'string' && ID_RE.test(id);
     Object.keys(S.toks).forEach(id => { if (!data.toks || !data.toks[id]) kill('t/' + id, S.toks[id]); });
-    Object.keys(S.chars).forEach(id => { if (!data.chars[id]) kill('c/' + id, S.chars[id]); });
+    // Otomatik yedekte (keep) sonradan eklenen karakterler kalır; dosyadan yüklemede silinenler "Silinen karakterler"e gider.
+    const stay = {}; Object.keys(S.chars).forEach(id => { if (data.chars[id]) return; if (data.keep) { stay[id] = S.chars[id]; return; } if (App.Session) App.Session.toTrash(S.chars[id]); kill('c/' + id, S.chars[id]); });
     // Yeni sürüm numarası, masadaki her şeyden büyük olsun ki herkes yedeği kabul etsin.
     const bump = (o, path, cur) => { o.v = Math.max(o.v || 0, (cur && cur.v) || 0, S.dead[path] || 0, 1) + 1000; delete S.dead[path]; delete S.pend[path]; delete S.base[path]; if (S.me) o.by = S.me.pid; return o; };
-    const used = new Set([data.meta && data.meta.map && data.meta.map.img, ...Object.values(data.toks || {}).map(t => t && t.img), ...Object.values(data.chars || {}).map(c => c && c.avatar && c.avatar.img)]);
+    const used = new Set([data.meta && data.meta.map && data.meta.map.img, data.meta && data.meta.hand && data.meta.hand.img, ...Object.values(data.toks || {}).map(t => t && t.img), ...Object.values(data.chars || {}).map(c => c && c.avatar && c.avatar.img)]);
     Object.entries(data.imgs || {}).forEach(([id, u]) => { if (okId(id) && IMG_RE.test(u)) { S.imgs[id] = u; IDB.set('img:' + id, u); if (used.has(id)) App.publishImg(id); } });
     const oldT = S.toks, oldC = S.chars;
     S.toks = {}; Object.values(data.toks || {}).forEach(t => { if (t && okId(t.id)) { S.toks[t.id] = bump(t, 't/' + t.id, oldT[t.id]); Net.pub('t/' + t.id, t); } });
-    S.chars = {}; Object.values(data.chars || {}).forEach(c => { if (c && okId(c.id)) { S.chars[c.id] = bump(fixChar(c), 'c/' + c.id, oldC[c.id]); Net.pub('c/' + c.id, c); } });
+    // Karakterin kimde olduğu geri alınmaz: yedekten sonra telefon değiştiren oyuncu karakterini kaybetmesin.
+    S.chars = stay; Object.values(data.chars || {}).forEach(c => { if (c && okId(c.id)) { const o = oldC[c.id]; if (o) { c.owner = o.owner; c.ownerName = o.ownerName; c.npc = o.npc; } S.chars[c.id] = bump(fixChar(c), 'c/' + c.id, oldC[c.id]); Net.pub('c/' + c.id, c); } });
     const gk = S.meta.gk;
     S.meta = bump(Object.assign({ grid: { on: true, size: 70, ox: 0, oy: 0 } }, data.meta || {}), 'm', S.meta); if (gk) S.meta.gk = gk; else delete S.meta.gk;
+    if (typeof data.gnotes === 'string' && data.gnotes) S.gnotes = data.gnotes.slice(0, 60000);
     if (Array.isArray(data.scenes)) S.scenes = data.scenes.filter(x => x && okId(x.id) && Array.isArray(x.toks));
+    App.saveGM();
     Net.pub('m', S.meta);
     S.init = bump(Object.assign({ list: [], turn: 0, round: 1 }, data.init || {}), 'init', S.init); if (!Array.isArray(S.init.list)) S.init.list = []; Net.pub('init', S.init);
     if (Array.isArray(data.log)) mergeLog(data.log);
     App.save(); App.render(); App.toast('Yedek geri yüklendi.');
-  }
+  };
   function fixChar(c) { const b = R.blankChar(); for (const k in b) if (c[k] === undefined) c[k] = b[k]; c.level = Math.max(1, Math.min(D.MAX_LEVEL || 5, +c.level || 1)); if (!Array.isArray(c.inv)) c.inv = []; return c; }
   App.fixChar = fixChar;
   App.resetTable = () => resetTable();
   async function resetTable() {
-    if (!await App.confirm('Masayı sıfırla?', 'Harita, tüm tokenlar, karakterler ve sıra silinecek. Geri almak için önce "Yedeği indir" ile yedek al.', 'Her şeyi sil')) return;
+    if (!await App.confirm('Masayı sıfırla?', 'Harita, tüm tokenlar, karakterler ve sıra silinecek. Silmeden önce otomatik yedek alınır; pişman olursan aynı bölümden geri dönebilirsin.', 'Her şeyi sil')) return;
+    App.Session.backup('sıfırlamadan önce');
     Object.keys(S.toks).forEach(id => kill('t/' + id, S.toks[id]));
     Object.keys(S.chars).forEach(id => kill('c/' + id, S.chars[id]));
     if (S.meta.map && S.meta.map.img) App.deleteImg(S.meta.map.img);
@@ -749,30 +813,16 @@
     const v = await App.dialog(`<form method="dialog" class="dlg menu"><h3>${esc(S.me.name)} <small class="muted">${gm ? 'GM' : 'oyuncu'} · ${esc(S.meta.title || S.room)}</small></h3>
       ${gm ? (phone ? row('t:scene', 'u-map', 'Sahne', 'Harita, sis, müzik') + row('t:sheet', 'u-party', 'Karakterler', 'Oyuncuların kağıtları') + row('t:guide', 'u-guide', 'Rehber', 'Kural, eşya ve büyü ara') + row('t:gm', 'u-gear', 'Ayarlar', 'Davet linki, şifre, izinler, yedek') : row('t:gm', 'u-gear', 'Ayarlar', 'Davet linki, şifre, izinler, yedek'))
         : row('t:sheet', 'u-party', 'Karakter kağıdı', 'Bütün bilgilerin') + row('t:init', 'u-turn', 'Sıra ve grup', 'Kim ne zaman oynuyor, kim ne durumda') + row('t:guide', 'u-guide', 'Rehber', 'Kural, eşya, büyü ve ırkları ara') + (phone ? row('t:dice', 'u-dice', 'Zar geçmişi', 'Atılan bütün zarlar') : '') + row('help', 'u-feather', 'Nasıl oynanır?', 'İlk kez oynayanlar için kısa anlatım')}
-      ${gm ? '' : row('gm', 'u-crown', 'GM olarak gir', 'Yalnızca oyunu yöneten kişi için, şifre ister')}
-      ${row('out', 'u-lock', gm ? 'Oyuncu olarak gir ya da çık' : 'Adını değiştir ya da çık', 'Karakterlerin silinmez')}
+      ${!gm && App.handForMe && App.handForMe() ? row('hand', 'u-feather', 'GM\'in gösterdiği', 'Son gösterilen yazı ya da resmi yeniden aç') : ''}${gm ? row('hand', 'u-feather', 'Oyunculara göster', 'Mektup, ipucu ya da resim') : ''}
+      ${row('find', 'u-eye', 'Ara', gm ? 'Kural, canavar, harita, ses, eşya, büyü: hepsinde' : 'Kural, büyü, eşya, sınıf: hepsinde')}
+      ${row('me', 'u-crown', gm ? 'Adım ve çıkış' : 'Karakter değiştir, çıkış', gm ? 'Adını değiştir, oyuncu olarak gir, masadan çık' : 'Başka karaktere geç, adını düzelt, masadan çık')}
       <div class="btnrow end"><button value="" class="btn">Kapat</button></div></form>`);
     if (v.startsWith('t:')) { App.showTab(v.slice(2)); if (v === 't:sheet' && !gm) App.Sheet.render(); }
     if (v === 'help') App.tour(true);
-    if (v === 'gm') becomeGM();
-    if (v === 'out') leave();
+    if (v === 'find') App.find && App.find();
+    if (v === 'hand') gm ? App.GMT.handout() : App.renderHand(true);
+    if (v === 'me') App.Session.menu();
   };
-  // Oyuncuyken GM'e geç: şifre doğruysa bu cihaz GM olarak kaydedilir.
-  async function becomeGM() {
-    const gk = S.meta.gk;
-    if (App.pwOK) {
-      const pw = await App.askGmPassword('GM olarak gir', gk ? 'Bu masanın GM şifresini yaz.' : 'Bu masada henüz GM şifresi yok. Bir şifre belirle (en az 4 karakter); bundan sonra GM girişi bu şifreyle olur.', 'GM olarak gir');
-      if (pw === null) return;
-      if (gk ? !await App.checkGk(pw, gk) : pw.length < 4) return App.toast(gk ? 'Şifre yanlış.' : 'Şifre en az 4 karakter olmalı.', 'err');
-      if (!gk) { const m = deep(S.meta); m.gk = await App.makeGk(pw); App.setMeta(m, true); }
-    }
-    localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(Object.assign({}, S.me, { role: 'gm' })));
-    setTimeout(() => location.reload(), 400);
-  }
-  async function leave() {
-    if (!await App.confirm('Masadan çık?', 'Bu cihazdaki adın ve rolün unutulur; giriş ekranı yeniden açılır. Karakterin silinmez.', 'Çık')) return;
-    localStorage.removeItem(NS + 'dm.me.' + S.room); location.reload();
-  }
   App.tour = async function (force) {
     const k = App.isGM() ? 'gm' : 'player', key = NS + 'dm.tour.' + k;
     if (!D.TOUR || (!force && localStorage.getItem(key))) return;
@@ -784,9 +834,9 @@
 
   // parts: null = hepsi; ya da changed() türlerinden oluşan küme.
   App.render = function (parts) {
-    if (!S.me) return;
+    if (!S.me) { if (App.Session) App.Session.refresh(); return; }
     const all = !(parts instanceof Set), has = k => all || parts.has(k);
-    renderHeader();
+    renderHeader(); App.renderHand && App.renderHand();
     if (all || has('board')) App.Board && App.Board.render();
     updPressing();
     if (pressing) {
@@ -802,7 +852,7 @@
     if (!$('#tab-dice').innerHTML) renderDice(); else if (all || has('log')) renderLog();
   };
   function renderHeader() {
-    const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
+    const gmOn = gmOnline();
     setHTML($('#hdr-me'), `<span class="role ${App.isGM() ? 'gm' : ''}">${App.isGM() ? 'GM' : 'Oyuncu'}</span> ${esc(S.me.name)}`);
     $('#hdr-gm').textContent = App.isGM() ? '' : (gmOn ? 'GM masada' : 'GM bağlı değil');
     $('#hdr-gm').className = 'gmstate ' + (gmOn ? 'on' : '');
@@ -827,7 +877,7 @@
       case 'q': App.quick(b.dataset.q); break;
       case 'qclose': App.closeQuick(); break;
       case 'rail': S.ui.rail = !S.ui.rail; if (!S.ui.rail) App.closeQuick(); renderHud(); break;
-      case 'endturn': { const cur = S.init.list[S.init.turn]; if (!cur || !App.myTurn()) break; const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p)); if (gmOn && Net.status === 'online') Net.event('e/next', { id: cur.id }); else App.nextTurn(1); break; }
+      case 'endturn': { const cur = S.init.list[S.init.turn]; if (!cur || !App.myTurn()) break; const gmOn = gmOnline(); if (gmOn && Net.status === 'online') Net.event('e/next', { id: cur.id }); else App.nextTurn(1); break; }
       case 'die': trayRoll(+b.dataset.d); break;
       case 'trayn': tray.n = Math.max(1, Math.min(20, tray.n + +b.dataset.x)); renderDice(); break;
       case 'traym': tray.mod = Math.max(-20, Math.min(30, tray.mod + +b.dataset.x)); renderDice(); break;
@@ -861,12 +911,10 @@
       case 'export': exportJSON(); break;
       case 'reset': resetTable(); break;
       case 'switchbroker': {
-        if (!await App.confirm('Diğer sunucuya geç?', 'Masa ikinci ücretsiz sunucuya taşınır ve yeni bir link oluşur. Oyunculara yeni linki göndermen gerekir.', 'Geç')) break;
+        if (!await App.confirm('Diğer sunucuya geç?', 'Masa ikinci ücretsiz sunucuya taşınır, her şey olduğu gibi gelir. Sayfası açık olan oyuncular yarım dakika içinde peşinden gelir; gelmeyen olursa yeni linki gönder.', 'Geç')) break;
         S.broker = (S.broker + 1) % Net.BROKERS.length;
-        localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(S.me));
-        location.hash = S.room + (S.broker ? '~' + S.broker : ''); break;
+        S.broker = (S.broker + Net.BROKERS.length - 1) % Net.BROKERS.length; App.Session.toOther(); break;
       }
-      case 'whoami': leave(); break;
     }
   });
   document.addEventListener('change', async e => {
@@ -908,180 +956,28 @@
     function fallback() { const i = document.createElement('textarea'); i.value = t; document.body.appendChild(i); i.select(); try { document.execCommand('copy'); done(); } catch (e) { App.toast('Kopyalanamadı; linki elle seç.', 'err'); } i.remove(); }
   }
 
-  // ---------- Başlangıç ----------
-  function randomRoom() {
-    const w = ['ejder', 'zindan', 'kale', 'orman', 'magara', 'kule', 'tapinak', 'taverna', 'liman', 'harabe', 'golge', 'yildiz'];
-    const ch = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = '';
-    for (let i = 0; i < 5; i++) s += ch[R.rnd(ch.length) - 1];
-    return w[R.rnd(w.length) - 1] + '-' + s;
-  }
-  function parseHash() {
-    const h = decodeURIComponent(location.hash.slice(1)).trim().toLowerCase();
-    if (!h) return null;
-    const [room, b] = h.split('~');
-    if (!/^[a-z0-9-]{3,40}$/.test(room)) return null;
-    return { room, broker: Math.min(Net.BROKERS.length - 1, Math.max(0, +b || 0)) };
-  }
-  function pidGet() {
-    let p = localStorage.getItem(NS + 'dm.pid');
-    if (!p) { p = uid('p') + uid(); localStorage.setItem(NS + 'dm.pid', p); }
-    return p;
-  }
-
-  async function boot() {
-    FX.init();
-    await IDB.open();
-    const h = parseHash();
-    if (!h) return showLanding();
-    S.room = h.room; S.broker = h.broker;
-    const cached = await IDB.get('room:' + S.room);
-    if (cached) { Object.assign(S, { meta: cached.meta || S.meta, toks: cached.toks || {}, chars: cached.chars || {}, init: cached.init || S.init, log: cached.log || [], dead: cached.dead || {}, base: cached.base || {}, pend: cached.pend || {} }); }
-    const pid = pidGet();
-    let me = null; try { me = JSON.parse(localStorage.getItem(NS + 'dm.me.' + S.room) || 'null'); } catch (e) { }
-    Net.connect(S.room, S.broker, pid, {
-      onMsg, onStatus: setConn,
-      onOnline: first => {
-        App.synced = true;
-        if (App.whenSynced) { const w = App.whenSynced; App.whenSynced = null; setTimeout(w, 0); }
-        if (S.me) announce();
-        setTimeout(keeperSync, 200);
-      }
-    });
-    if (me && me.name && me.pid) enter(me); else showJoin(pid);
-  }
+  // ---------- Kim masada ----------
   function announce() { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 1, pid: S.me.pid, t: Date.now(), st: S.ui.st || '' }); }
   App.setStatus = st => { if (S.ui.st !== st) { S.ui.st = st; if (Net.status === 'online') announce(); } };
   // Çevrimiçi sayılmak için son 3 dakikada ses vermiş olmak gerekir (sayfa düzgün kapanınca sunucu "çıktı" demez).
   App.isOn = p => !!(p && p.on && (!p.t || Math.abs(Date.now() - p.t) < 180000));
   setInterval(() => { if (Net.status === 'online') announce(); }, 60000);
-  addEventListener('pagehide', () => { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 0, pid: S.me.pid, t: Date.now() }); });
-
-  function gateHeroes() {
-    const H = (D.HEROES || []).slice(); if (!H.length) return '';
-    const pick = ['fighter', 'wizard', 'rogue', 'cleric', 'barbarian'].map(k => H.find(h => h.cls === k)).filter(Boolean);
-    return `<div class="gate-heroes" aria-hidden="true">${pick.map(h => { const e = D.CLASSES[h.cls].equip; return `<img src="${Avatar.url(h.avatar, h.species, { armor: e.armor, shield: e.shield, weapons: e.weapons, cls: h.cls })}" alt="">`; }).join('')}</div>`;
-  }
-  function showLanding() {
-    $('#gate').hidden = false; $('#app').hidden = true;
-    $('#gate').innerHTML = `<div class="gate-card">${gateHeroes()}
-      <div class="brand big">${App.logo()}<div><h1>Masa</h1><p>Arkadaşlarınla D&D oynamak için ortak harita, karakter ve zar.</p></div></div>
-      <form data-gate="joinform" class="joinrow"><input name="code" placeholder="Masa kodu (ör. ejder-ab12c)" aria-label="Masa kodu" autocomplete="off"><button class="btn primary">Katıl</button></form>
-      <p class="muted small">Oyuncuysan GM'in gönderdiği linke tıklaman yeterli.</p>
-      <p class="or">ya da</p>
-      <button class="btn big" data-gate="new">Yeni masa kur (oyunu sen yöneteceksen)</button>
-      ${App.footer()}
-    </div>`;
-  }
-  // Herkes oyuncu olarak girer. GM girişi küçük bir düğmenin arkasında ve şifreli.
-  function showJoin(pid) {
-    $('#gate').hidden = false; $('#app').hidden = true;
-    const last = localStorage.getItem(NS + 'dm.lastName') || '';
-    const wantGM = sessionStorage.getItem('dm.newgm') === S.room;
-    const name = `<label class="field">Adın<input name="name" maxlength="24" value="${esc(last)}" placeholder="ör. Ayşe" autocomplete="nickname" required></label>`;
-    const pw = `<label class="field">GM şifresi<input name="pw" type="password" maxlength="60" autocomplete="off" placeholder="${wantGM ? 'En az 4 karakter' : 'Şifre'}"></label>`;
-    $('#gate').innerHTML = wantGM ? `<form class="gate-card" data-gate="join" novalidate>
-      <div class="brand">${App.logo()}<div><h1>Masanı kur</h1><p>Kod: <b>${esc(S.room)}</b></p></div></div>
-      ${name}<label class="field">Masanın adı <input name="title" maxlength="40" placeholder="ör. Cuma one-shot'ı"></label>
-      ${App.pwOK ? pw + '<p class="muted small">Oyuncular yanlışlıkla GM olarak giremesin diye. Başka yerde kullandığın bir şifreyi yazma.</p>' : ''}
-      <p class="err" data-err hidden></p>
-      <button class="btn primary big" value="gm">Masayı kur</button>${App.footer()}</form>`
-      : `<form class="gate-card" data-gate="join" novalidate>${gateHeroes()}
-      <div class="brand">${App.logo()}<div><h1>${esc(S.meta.title || 'Masaya katıl')}</h1><p>Masa kodu: <b>${esc(S.room)}</b></p></div></div>
-      ${name}<p class="err" data-err hidden></p>
-      <button class="btn primary big" value="player">Oyuna gir</button>
-      <p class="muted small">Kayıt yok. Aynı adla tekrar girersen karakterin seni bulur.</p>
-      <details class="gmdoor"><summary>${App.ic('u-gear')} GM girişi</summary>
-        <p class="muted small">Oyunu sen yönetiyorsan. Oyuncuysan buna gerek yok.</p>
-        ${App.pwOK ? pw : ''}<button class="btn" value="gm">GM olarak gir</button></details>
-      ${App.footer()}</form>`;
-    setTimeout(() => { const i = $('#gate input[name=name]'); if (i && !App.phone()) i.focus(); }, 50);
-  }
-  document.addEventListener('submit', async e => {
-    const f = e.target.closest('[data-gate]'); if (!f) return;
-    e.preventDefault();
-    if (f.dataset.gate === 'joinform') {
-      const code = (f.code.value || '').trim().toLowerCase().replace(/^.*#/, '');
-      if (!/^[a-z0-9-]{3,40}(~\d)?$/.test(code)) { App.toast('Masa kodu geçersiz.', 'err'); return; }
-      if (location.hash.slice(1) === code) location.reload(); else location.hash = code; return;
-    }
-    if (f.dataset.gate === 'join') {
-      // Şifre kutusunda Enter'a basan GM girişi istiyordur; ad kutusunda basan oyuncudur.
-      const wantGM = sessionStorage.getItem('dm.newgm') === S.room;
-      const role = wantGM || (e.submitter && e.submitter.value === 'gm') || (f.pw && f.pw.value && document.activeElement === f.pw) ? 'gm' : 'player';
-      const name = (f.name.value || '').trim().replace(/\s+/g, ' ').slice(0, 24);
-      if (!name) { const er = $('[data-err]', f); er.textContent = 'Önce adını yaz.'; er.hidden = false; f.name.focus(); return; }
-      // Masadaki karakterler henüz gelmediyse kısa bekle; yoksa aynı adla dönen oyuncu karakterini bulamaz.
-      if (!wantGM && !App.synced && !f.dataset.waited) {
-        const er = $('[data-err]', f), btns = $$('button', f), sub = e.submitter;
-        er.textContent = 'Masaya bağlanılıyor…'; er.className = 'muted'; er.hidden = false; btns.forEach(b => b.disabled = true);
-        let done = false;
-        const go = () => { if (done) return; done = true; btns.forEach(b => b.disabled = false); er.hidden = true; er.className = 'err'; f.dataset.waited = '1'; f.requestSubmit(sub); };
-        App.whenSynced = go; setTimeout(go, role === 'gm' ? 16000 : 11000);
-        return;
-      }
-      if (role === 'gm' && App.pwOK) {
-        const er = $('[data-err]', f), pw = (f.pw && f.pw.value) || '', bad = t => { er.textContent = t; er.hidden = false; f.pw && f.pw.focus(); };
-        if (S.meta.gk) { if (!pw) return bad('GM şifresini yaz.'); if (!await App.checkGk(pw, S.meta.gk)) return bad('GM şifresi yanlış.'); }
-        else {
-          if (!wantGM && !App.synced) { delete f.dataset.waited; return bad('Masaya bağlanılamadı. İnternetini kontrol edip tekrar dene.'); }
-          if (pw.length < 4) return bad(wantGM ? 'Bir GM şifresi belirle (en az 4 karakter).' : 'Bu masada henüz GM şifresi yok. Buraya yeni bir şifre yaz (en az 4 karakter), bundan sonra onunla girersin.');
-          S.meta = Object.assign(deep(S.meta), { gk: await App.makeGk(pw), v: (S.meta.v || 0) + 1 });
-        }
-      }
-      if (wantGM && f.title && f.title.value !== undefined) { const t = $('[name=title]', f).value.trim().slice(0, 40); if (t) S.meta = Object.assign(deep(S.meta), { title: t, v: (S.meta.v || 0) + 1 }); }
-      let pid = pidGet();
-      const devicePid = pid;
-      // Başka cihazdan aynı adla girildiyse karakteri sahiplen
-      if (role === 'player') {
-        const mine = Object.values(S.chars).some(c => c.owner === pid);
-        if (!mine) {
-          const match = Object.values(S.chars).find(c => (c.ownerName || '').toLowerCase() === name.toLowerCase());
-          if (match && match.owner) {
-            const p = S.pres[match.owner];
-            // Bu adla biri şu an masadaysa, büyük ihtimalle başka biri: karakterini elinden alma.
-            if (App.isOn(p) && match.owner !== devicePid) {
-              const er = $('[data-err]', f); er.textContent = '"' + name + '" adıyla biri şu an masada. Farklı bir ad yaz (ör. ' + name + ' K.).'; er.hidden = false; f.name.focus(); return;
-            }
-            pid = match.owner;
-          }
-        }
-      }
-      localStorage.setItem(NS + 'dm.lastName', name);
-      const me = { pid, name, role };
-      localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(me));
-      sessionStorage.removeItem('dm.newgm');
-      if (pid !== devicePid) {
-        // Bu cihaz artık o oyuncunun kimliğini kullanır; bağlantıyı bu kimlikle yeniden kur.
-        localStorage.setItem(NS + 'dm.pid', pid); location.reload(); return;
-      }
-      enter(me);
-    }
-  });
-  document.addEventListener('click', e => {
-    const b = e.target.closest('[data-gate="new"]'); if (!b) return;
-    const r = randomRoom(); sessionStorage.setItem('dm.newgm', r);
-    location.hash = r;
-  });
-
-  function enter(me) {
-    S.me = me;
-    $('#gate').hidden = true; $('#app').hidden = false;
-    document.body.classList.toggle('is-gm', me.role === 'gm');
-    document.body.classList.toggle('is-player', me.role !== 'gm');
-    if (Net.status === 'online') { announce(); setTimeout(keeperSync, 300); }
-    buildNav();
-    App.Board.init();
-    S.ui.sideTab = me.role === 'gm' ? 'init' : 'sheet';
-    App.showTab(App.phone() ? 'board' : S.ui.sideTab);
-    App.render();
-    if (me.role === 'gm') { if (!S.meta.v) App.setMeta(deep(S.meta), true); setTimeout(() => App.tour(), 600); }
-    // Karakteri olmayan oyuncuyu doğrudan oluşturma ekranına al (masadaki karakterler geldikten sonra).
-    else { const go = () => { if (!App.myChars().length && App.opt('edit') && App.Wizard && $('#wizard').hidden) App.Wizard.start(); }; if (App.synced) go(); else App.whenSynced = () => setTimeout(go, 600); }
-  }
+  function off() { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 0, pid: S.me.pid, t: Date.now() }); }
+  addEventListener('pagehide', off);
+  // Telefon sayfayı bellekten geri açarsa (geri tuşu, uygulama değiştirme) hemen "buradayım" de.
+  addEventListener('pageshow', e => { if (e.persisted && S.me && Net.status === 'online') announce(); });
+  // Aynı kişi birkaç cihazdan girmiş olabilir: her addan bir tane, bağlı olan önce.
+  App.players = function () {
+    const m = new Map();
+    Object.entries(S.pres).forEach(([pid, p]) => {
+      if (!p.name) return; const k = p.role + '|' + p.name.toLocaleLowerCase('tr'), o = m.get(k), on = App.isOn(p), has = Object.values(S.chars).some(c => c.owner === pid);
+      const w = (on ? 4 : 0) + (has ? 2 : 0) + (p.t || 0) / 1e14; if (!o || w > o.w) m.set(k, { pid, p, w });
+    });
+    return [...m.values()].sort((a, b) => b.w - a.w).map(x => [x.pid, x.p]);
+  };
 
   App.logo = () => `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><polygon points="24,3 43,14 43,34 24,45 5,34 5,14" fill="none" stroke="currentColor" stroke-width="2.5"/><polygon points="24,12 35,31 13,31" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 3 L24 12 M43 14 L35 31 M5 14 L13 31 M24 45 L13 31 M24 45 L35 31" stroke="currentColor" stroke-width="1.5"/><text x="24" y="28" text-anchor="middle" font-size="9" font-family="Alegreya, serif" font-weight="700" fill="currentColor">20</text></svg>`;
-  App.footer = () => `<details class="attrib"><summary>Kaynaklar ve lisans (SRD 5.2, CC BY 4.0)</summary><p>This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; hazır canavarlar SRD 5.1 ve 5.2'den (ikisi de CC BY 4.0) uyarlandı. Resmî bir Wizards of the Coast ürünü değildir. Canavar, eşya ve arayüz simgeleri: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (${(window.ICON_AUTHORS || []).join(', ')}), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Göllü mağara haritası: Ferrin, <a href="https://opengameart.org/content/cavern-battlemap" target="_blank" rel="noopener">OpenGameArt</a> (CC0).</p></details>`;
+  App.footer = () => `<details class="attrib"><summary>Kaynaklar ve lisans (SRD 5.2, CC BY 4.0)</summary><p>This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; hazır canavarlar SRD 5.1 ve 5.2'den (ikisi de CC BY 4.0) uyarlandı. Resmî bir Wizards of the Coast ürünü değildir. Canavar, eşya ve arayüz simgeleri: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (${(window.ICON_AUTHORS || []).join(', ')}), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Elle çizilmiş haritalar: <a href="https://elven-tower.itch.io" target="_blank" rel="noopener">Elven Tower Cartography</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, kırpıldı ve küçültüldü), Dyson Logos, Kevin Crawford ve Ferrin (OpenGameArt, CC0). Ayrıntısı: <a href="https://github.com/alperenakturk/dnd-masa/blob/main/img/maps/KAYNAKLAR.md" target="_blank" rel="noopener">harita kaynakları</a>.</p>${App.Music && App.Music.creditsHTML ? App.Music.creditsHTML() : ''}</details>`;
 
-  addEventListener('hashchange', () => location.reload());
-  addEventListener('DOMContentLoaded', boot);
+  Object.assign(App.int, { onMsg, setConn, announce, off, keeperSync, buildNav });
 })();

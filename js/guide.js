@@ -18,7 +18,10 @@
     if (IDX) return IDX;
     const L = [], add = (kind, k, n, sub, img, text, x) => L.push(Object.assign({ kind, k, n, sub, img, nn: norm(n), t: norm(n + ' ' + text) }, x));
     const ruleImg = App.monIcon('u-guide', '#8a2f27');
-    (D.RULES || []).forEach(r => add('rule', r.k, r.t, r.s, ruleImg, r.s + ' ' + (r.tags || ''), { cat: r.cat }));
+    const body = r => (r.b || []).map(b => (Array.isArray(b) ? b.slice(1).join(' ') : b)).join(' ');
+    (D.RULES || []).forEach(r => add('rule', r.k, r.t, r.s, ruleImg, r.s + ' ' + (r.tags || '') + ' ' + body(r), { cat: r.cat, tg: norm(r.tags), up: 4 }));
+    (D.GMG || []).forEach(r => add('gm', r.k, r.t, r.s, App.monIcon('u-crown', '#5a3a6a'), r.s + ' ' + (r.tags || '') + ' ' + body(r), { cat: r.cat, tg: norm(r.tags), up: 8 }));
+    (D.PLAYER_HELP || []).forEach(r => add('site', r.k, r.t, r.s, App.monIcon('u-gear', '#2f5a48'), r.s + ' ' + (r.tags || '') + ' ' + body(r), { cat: 'site', tg: norm(r.tags), up: 6 }));
     Object.values(D.ITEMS || {}).forEach(i => add('item', i.k, i.n, itemSub(i) || i.d, App.monIcon(i.ic, i.col), i.en + ' ' + i.d + ' ' + (i.rar ? D.RAR[i.rar][0] : '') + ' ' + ((D.ITEM_CATS.find(c => c[0] === i.cat) || [])[1] || ''), { cat: i.cat, rar: i.rar }));
     Object.values(D.SPELLS).forEach(s => add('spell', s.id, s.n, lvText(s) + ' · ' + (own(D.SCHOOLS, s.sch) || [''])[0] + (s.c ? ' · konsantrasyon' : ''), App.monIcon('u-spell', (own(D.SCHOOLS, s.sch) || [0, '#3b5b86'])[1]), s.en + ' ' + s.d + ' ' + clsNames(s.cls) + ' ' + (s.dt ? D.DT[s.dt] : '') + (s.heal ? ' iyileştirme şifa' : ''), { lv: s.lv, cls: s.cls }));
     Object.entries(D.SPECIES).forEach(([k, s]) => add('species', k, s.n, s.d, Avatar.url({ skin: 1, hair: 2, hairColor: 2, bg: 0, beard: k === 'dwarf' ? 3 : 0 }, k), s.en + ' ırk tür ' + s.d));
@@ -26,17 +29,16 @@
     Object.entries(D.CONDITIONS).forEach(([k, c]) => add('cond', k, c[0], c[1], App.monIcon('u-skill', '#4a4440'), 'durum etki ' + c[1]));
     return (IDX = L);
   }
-  const KINDS = [['all', 'Hepsi'], ['rule', 'Kurallar'], ['item', 'Eşyalar'], ['spell', 'Büyüler'], ['species', 'Irklar'], ['class', 'Sınıflar'], ['cond', 'Durumlar']];
-  const KN = { rule: 'Kural', item: 'Eşya', spell: 'Büyü', species: 'Irk', class: 'Sınıf', cond: 'Durum' };
+  Gd.index = index;
+  const KINDS = [['all', 'Hepsi'], ['rule', 'Kurallar'], ['site', 'Site yardımı'], ['item', 'Eşyalar'], ['spell', 'Büyüler'], ['species', 'Irklar'], ['class', 'Sınıflar'], ['cond', 'Durumlar']];
+  const KN = { gm: 'GM rehberi', site: 'Site yardımı', rule: 'Kural', item: 'Eşya', spell: 'Büyü', species: 'Irk', class: 'Sınıf', cond: 'Durum' };
   Gd.search = function (f) {
     const q = norm((f.q || '').trim()), words = q.split(/\s+/).filter(Boolean);
     let L = index().filter(x => (f.kind === 'all' || x.kind === f.kind)
       && (!f.cat || f.cat === 'all' || x.cat === f.cat) && (!f.rar || x.rar === f.rar)
       && (f.lv === undefined || f.lv === '' || x.lv === +f.lv) && (!f.cls || (x.cls || []).includes(f.cls)));
     if (words.length) {
-      L = L.filter(x => words.every(w => x.t.includes(w)));
-      const rank = x => (x.nn === q ? 0 : x.nn.startsWith(q) ? 1 : x.nn.includes(q) ? 2 : 3);
-      L = L.map(x => [rank(x), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+      L = App.Search.rank(L, f.q);
     } else if (f.kind === 'all') L = L.filter(x => x.kind === 'rule' && x.cat === 'start');
     else if (f.kind === 'spell') L = L.slice().sort((a, b) => a.lv - b.lv || a.n.localeCompare(b.n, 'tr'));
     return L;
@@ -57,7 +59,7 @@
           : f.kind === 'rule' ? sel('cat', 'Konu', [['', 'Bütün konular'], ...(D.RULE_CATS || []).filter(c => c[0] !== 'gm' || App.isGM())]) : '';
     };
     const draw = () => {
-      let L = Gd.search(f); if (!App.isGM()) L = L.filter(x => x.kind !== 'rule' || x.cat !== 'gm');
+      let L = Gd.search(f); if (!App.isGM()) L = L.filter(x => x.kind !== 'gm' && (x.kind !== 'rule' || x.cat !== 'gm'));
       list.innerHTML = L.length ? L.slice(0, f.max).map(x => rowHTML(x, f.kind === 'all' && f.q)).join('') + (L.length > f.max ? `<li><button class="btn" data-gmore>Daha fazla göster (${L.length - f.max})</button></li>` : '') : `<li class="empty">"${esc(f.q)}" için bir şey bulunamadı. Daha kısa yazmayı dene.</li>`;
     };
     host.addEventListener('input', e => { if (e.target.matches('.gd-q')) { f.q = e.target.value; f.max = 40; draw(); } });
@@ -69,6 +71,7 @@
     });
     filters(); draw();
   }
+  Gd.build = build;
   Gd.mount = function (el) {
     if (!el || el.dataset.ready) return; el.dataset.ready = 1;
     el.innerHTML = '<div class="pane-pad"><h2>Rehber</h2><p class="muted small">Bir şeye dokun: ne işe yaradığını, nasıl göründüğünü ve ne zaman kullanacağını okursun.</p><div class="gdbox"></div></div>';
@@ -90,6 +93,9 @@
     const r = (D.RULES || []).find(x => x.k === k); if (!r) return null;
     return { html: head('', r.t, esc((D.RULE_CATS.find(c => c[0] === r.cat) || ['', ''])[1])) + `<p class="lead">${esc(r.s)}</p>` + r.b.map(b => (Array.isArray(b) ? li(b.slice(1)) : `<p>${esc(b)}</p>`)).join('') };
   };
+  const article = (r, sub) => r && { html: head('', r.t, esc(sub)) + `<p class="lead">${esc(r.s)}</p>` + r.b.map(b => (Array.isArray(b) ? li(b.slice(1)) : `<p>${esc(b)}</p>`)).join('') };
+  V.gm = k => { if (!App.isGM()) return null; const r = (D.GMG || []).find(x => x.k === k); return r && article(r, 'GM rehberi' + ((D.GM_CATS || []).find(c => c[0] === r.cat) ? ' · ' + D.GM_CATS.find(c => c[0] === r.cat)[1] : '')); };
+  V.site = k => article((D.PLAYER_HELP || []).find(x => x.k === k), 'Site yardımı');
   V.item = k => {
     const i = own(D.ITEMS, k); if (!i) return null;
     const w = i.w && D.WEAPONS[i.w], a = i.a && D.ARMOR[i.a], c = App.Sheet.current();

@@ -1,0 +1,33 @@
+/* Hazır haritalar: arama, bölüm çipleri, gruplu liste, önizleme penceresi. style.css'teki .maplist kurallarının üstüne yazar. */
+.mapsearch { margin: 0 0 .55rem; }
+.mapsearch input { min-height: 44px; }
+.mapcats .chip { min-height: 40px; padding: .15em .8em; }
+.mapcats .chip:hover { border-color: var(--wax); }
+
+.maplist.mapgroups { display: block; max-height: min(74vh, 680px); padding: 0 4px 6px 2px; overscroll-behavior: auto; scrollbar-width: thin; scrollbar-color: var(--paper-3) transparent; border-top: 1.5px solid var(--paper-3); }
+.mapgroups section + section { margin-top: .9rem; }
+.maphead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 44px; margin: 0 -2px .2rem; padding: 0 2px; background: #f6edd8; }
+.maphead h4 { margin: 0; font-size: 1.08rem; }
+.maphead h4 small { margin-left: .25rem; font-family: var(--sans); font-size: .85rem; font-weight: 400; color: var(--ink-2); }
+.maphead .linkbtn { min-height: 44px; padding: 0 .3rem; font-size: .92rem; white-space: nowrap; }
+.mapgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(138px, 23%), 1fr)); gap: .55rem; }
+.mapgroups .mapcard { min-width: 0; padding: .3rem .3rem .4rem; font-size: .94rem; }
+.mapgroups .mapcard img { aspect-ratio: 4 / 3; }
+.mapgroups .mapcard.tall img { object-fit: contain; }
+.mapgroups .mapcard span { padding: 0 .15rem; }
+.mapgroups .mapcard small { padding: 0 .15rem; font-size: .8rem; margin-top: -.15rem; }
+.mapgroups .mapcard:focus-visible { outline-offset: 0; }
+.mapnone { margin: 1rem .2rem; text-align: center; } .mapnone .btn { margin-top: .6rem; }
+
+/* Önizleme penceresi */
+.mapdlg .maphint { margin: .6rem 0 .3rem; }
+.mapdlg .mapcredit a { white-space: nowrap; }
+
+/* Telefonda bölümler tek satırda yana kayar */
+@media (max-width: 700px) {
+  .mapcats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -.2rem; padding: 0 .2rem .1rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .mapcats::-webkit-scrollbar { display: none; }
+  .mapcats .chip { flex: none; } .mapcats .chip:last-child { margin-right: 24px; }
+  .maplist.mapgroups { max-height: 68vh; }
+  .mapprev img { max-height: 48vh; }
+}

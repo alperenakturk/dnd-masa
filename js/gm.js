@@ -13,7 +13,7 @@
   GM.askLabel = askLabel;
   const okAsk = a => a && typeof a.id === 'string' && /^[a-z0-9]{2,20}$/i.test(a.id) && ((a.k === 'init') || (a.k === 'skill' && Object.prototype.hasOwnProperty.call(D.SKILLS, a.v)) || ((a.k === 'save' || a.k === 'check') && Object.prototype.hasOwnProperty.call(D.ABN, a.v))) && Array.isArray(a.to);
   App.receiveAsk = function (a) {
-    if (App.isGM() || !okAsk(a) || Date.now() - (+a.ts || 0) > 600000) return;
+    if (!S.me || App.isGM() || !okAsk(a) || Date.now() - (+a.ts || 0) > 600000) return;
     App.myChars().filter(c => a.to.includes(c.id)).forEach(c => {
       S.asks = S.asks.filter(x => !(x.k === a.k && x.v === a.v && x.cid === c.id));
       S.asks.push({ id: a.id, k: a.k, v: a.v, cid: c.id });
@@ -41,7 +41,7 @@
   const askUI = { k: 'skill:perception', dc: '', who: 'all' };
   GM.renderPlay = function (el) {
     const party = pcs(), I = S.init;
-    const players = Object.entries(S.pres).filter(([, p]) => p.name && p.role !== 'gm' && App.isOn(p));
+    const players = App.players().filter(([, p]) => p.role !== 'gm' && App.isOn(p));
     const noChar = players.filter(([pid]) => !party.some(c => c.owner === pid));
     const ready = party.filter(c => c.ready).length;
     const onMap = c => Object.values(S.toks).some(t => t.charId === c.id);
@@ -52,7 +52,7 @@
       { id: 'party', html: `<div class="init-head"><h2>Grup</h2><span class="muted small">${party.length ? `${ready}/${party.length} hazır` : ''}</span></div>
         ${party.length ? party.map(c => {
           const o = R.compute(c), hp = hpOf(c, o), miss = R.missing ? R.missing(c) : [];
-          return `<div class="gp ${hp === 0 ? 'down' : ''}"><button class="gp-main" data-gm="open" data-id="${c.id}"><img src="${App.avatarURL(c)}" alt=""><span><b>${esc(c.name || 'İsimsiz')}</b><small>${esc(o.sp.n)} ${esc(o.cl.n)} ${o.lvl} · ${esc((S.pres[c.owner] && S.pres[c.owner].name) || c.ownerName || '?')}${App.isOn(S.pres[c.owner]) ? '' : ' (çevrimdışı)'}</small>${App.hpBar(hp, o.maxHp)}</span></button>
+          return `<div class="gp ${hp === 0 ? 'down' : ''}"><button class="gp-main" data-gm="open" data-id="${c.id}"><img src="${App.avatarURL(c)}" alt=""><span><b>${esc(c.name || 'İsimsiz')}</b><small>${esc(o.sp.n)} ${esc(o.cl.n)} ${o.lvl} · ${esc(App.ownerLabel(c))}</small>${App.hpBar(hp, o.maxHp)}</span></button>
             <span class="gp-stats"><i title="Zırh Sınıfı">AC <b>${o.ac}</b></i><i title="Pasif Algı">Algı <b>${o.passive}</b></i>${o.cast ? `<i title="Büyü kurtarma zorluğu">DC <b>${o.cast.dc}</b></i>` : ''}</span>
             <span class="gp-tags">${c.ready ? '<em class="t-ok">Hazır</em>' : '<em>Hazırlanıyor</em>'}${miss.length ? `<em class="t-warn" title="${esc(miss.join(', '))}">Eksik: ${esc(miss[0])}</em>` : ''}${c.cond.map(k => `<em>${esc((D.CONDITIONS[k] || [k])[0])}</em>`).join('')}</span>
             <span class="gp-act"><button class="btn small dmg" data-gm="dmg" data-id="${c.id}">Hasar</button><button class="btn small heal" data-gm="heal" data-id="${c.id}">İyileş</button></span></div>`;
@@ -64,7 +64,8 @@
           ${I.list.length ? `<button class="btn primary" data-act="initnext">${I.started ? 'Sıradaki ›' : 'Savaşı başlat'}</button>${I.started ? '<button class="btn" data-act="initprev">‹ Geri</button>' : ''}` : ''}
           ${party.some(c => !I.list.some(e => e.charId === c.id)) ? `<button class="btn ${I.list.length ? '' : 'primary'}" data-gm="askinit">Herkesten inisiyatif iste</button>` : ''}
           <button class="btn" data-gm="monInit">Canavarlar için at</button>
-          ${I.list.length ? '<button class="btn danger-q" data-act="initclear">Savaşı bitir</button>' : ''}</div>` },
+          ${I.list.length ? '<button class="btn danger-q" data-act="initclear">Savaşı bitir</button>' : ''}</div>${App.GMT.difficulty()}` },
+      { id: 'show', html: `<div class="init-head"><h3>Oyunculara göster</h3><button class="btn small" data-gmt="hand">${S.meta.hand ? 'Değiştir ya da kaldır' : 'Yazı ya da resim göster'}</button></div>${S.meta.hand ? `<p class="small muted">Şu an: ${esc(S.meta.hand.t || (S.meta.hand.x || 'resim').slice(0, 60))}</p>` : ''}` },
       { id: 'ask', html: `<h3>Oyunculardan zar iste</h3><p class="muted small">Oyuncunun ekranında "Zar at" düğmesi çıkar. Zorluk (DC) yazarsan kimin başardığını burada görürsün; oyuncular zorluğu görmez.</p>
         <div class="askform"><select data-gmin="k" aria-label="Hangi zar">${opts.map(([g, l]) => `<optgroup label="${g}">${l.map(([v, n]) => `<option value="${v}" ${askUI.k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')}</select>
         <select data-gmin="who" aria-label="Kimden"><option value="all">Herkesten</option>${party.map(c => `<option value="${c.id}" ${askUI.who === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
@@ -87,6 +88,7 @@
         ${fog.on ? `<label class="switch sub"><input type="checkbox" data-gmin="fogauto" ${fog.auto ? 'checked' : ''}><span><b>Oyuncular yürüdükçe açılsın</b><small>Her karakterin 6 m çevresi kendiliğinden açılır (duvarların arkası da).</small></span></label>
           <div class="btnrow"><button class="btn small" data-gm="fogall" data-v="1">Hepsini aç</button><button class="btn small" data-gm="fogall" data-v="0">Hepsini kapat</button></div>` : ''}
         <div class="btnrow"><button class="btn" data-gm="savescene">Bu sahneyi kaydet</button>${m.map && m.map.img ? '<button class="btn danger-q" data-act="mapdel">Haritayı kaldır</button>' : ''}</div>` },
+      { id: 'jump', card: false, html: `<div class="jump"><span>Şuraya git:</span>${[['maps', 'Hazır haritalar'], ['map', 'Kendi haritan'], ['music', 'Müzik ve sesler']].map(([k, n]) => `<button class="chip" data-jump="scene:${k}">${n}</button>`).join('')}</div>` },
       { id: 'scenes', html: `<h3>Kayıtlı sahneler</h3><p class="muted small">Oyundan önce haritayı ve canavarları hazırla, kaydet; sırası gelince tek dokunuşla aç. Yalnızca bu tarayıcıda durur, yedek dosyasına da girer.</p>
         ${S.scenes.length ? `<ul class="scenelist">${S.scenes.map(x => `<li><button class="sc-main" data-gm="loadscene" data-id="${x.id}"><b>${esc(x.name)}</b><small>${esc((x.map && x.map.name) || 'haritasız')} · ${x.toks.length} canavar${x.fog && x.fog.on ? ' · sisli' : ''}</small></button><button class="icon" data-gm="delscene" data-id="${x.id}" aria-label="Sahneyi sil">✕</button></li>`).join('')}</ul>` : '<p class="empty small">Henüz sahne yok.</p>'}` },
       { id: 'maps' },
@@ -108,7 +110,7 @@
     const npcs = Object.values(S.toks).filter(t => t.kind === 'npc').sort((a, b) => a.name.localeCompare(b.name, 'tr', { numeric: true }));
     App.sections(el, [
       { id: 'onmap', html: `<h2>Haritadakiler</h2>${npcs.length ? `<ul class="npclist">${npcs.map(t => `<li class="${t.hid ? 'hid' : ''}"><button class="np-main" data-gm="seltok" data-id="${t.id}"><b>${esc(t.name)}</b>${App.hpBar(t.hp, t.maxHp)}</button><button class="chip ${ON(t.hid)}" data-gm="hidtok" data-id="${t.id}" aria-pressed="${!!t.hid}">${t.hid ? 'Gizli' : 'Görünür'}</button></li>`).join('')}</ul>
-        <div class="btnrow"><button class="btn small" data-gm="hidall" data-v="0">Hepsini göster</button><button class="btn small" data-gm="hidall" data-v="1">Hepsini gizle</button><button class="btn small danger-q" data-gm="clearnpc">${npcs.some(t => t.hp <= 0) ? 'Düşenleri kaldır' : 'Hepsini kaldır'}</button></div>` : '<p class="empty">Haritada canavar yok. Aşağıdan ekle.</p>'}` },
+        <div class="btnrow"><button class="btn small" data-gm="hidall" data-v="0">Hepsini göster</button><button class="btn small" data-gm="hidall" data-v="1">Hepsini gizle</button><button class="btn small danger-q" data-gm="clearnpc">${npcs.some(t => t.hp <= 0) ? 'Düşenleri kaldır' : 'Hepsini kaldır'}</button></div>` : '<p class="empty">Haritada canavar yok. Aşağıdan ekle.</p>'}${App.GMT.difficulty()}` },
       { id: 'bestiary' },
       { id: 'npc', once: 1, html: `<details class="npc-own"><summary><b>Kendi canavarını yaz</b> <span class="muted small">(listede olmayan bir NPC için)</span></summary>
         <div class="form2">
@@ -140,12 +142,13 @@
       ['ping', 'Haritaya işaret koysunlar', 'Haritaya çift dokununca herkese görünen halka çıkar.'],
       ['edit', 'Karakterlerini değiştirsinler', 'Kapalıysa sınıf, tür, seviye ve seçimler kilitlenir. Can, büyü ve çanta açık kalır.'],
       ['items', 'Çantalarına eşya eklesinler', 'Kapalıysa eşyaları yalnızca sen verirsin.'],
+      ['claim', 'Boştaki karakteri seçebilsinler', 'Açıkken cihazını değiştiren ya da başkasının yerine oynayan listeden karakter seçer. Kapalıyken yalnızca kendi adıyla açılmış karaktere dönebilir.'],
       ['autoPlace', 'Karakteri bitince haritaya konsun', 'Yeni karakterin tokenı kendiliğinden haritaya gelir.']]]
   ];
   function renderSettings() {
     const el = $('#tab-gm'); if (!el) return;
     const link = App.link(), lvl = +App.opt('lvl');
-    const players = Object.entries(S.pres).filter(([, p]) => p.name);
+    const players = App.players();
     App.sections(el, [
       { id: 'invite', html: `<h2>Oyuncuları davet et</h2><p class="muted">Linki gönder ya da karekodu okutsunlar. Linkle gelen herkes oyuncu olarak girer.</p>
         <div class="linkbox"><input readonly value="${esc(link)}" aria-label="Masa linki"><button class="btn primary" data-act="copylink">Kopyala</button></div><div class="qr"></div>
@@ -159,8 +162,8 @@
         ${pcs().length && lvl ? `<div class="btnrow"><button class="btn" data-gm="lvlall">Masadaki herkesi seviye ${lvl} yap</button></div>` : ''}` },
       ...SETS.map(([t, list], i) => ({ id: 'set' + i, html: `<h3>${t}</h3>${list.map(([k, n, d]) => `<label class="switch"><input type="checkbox" data-act="opt" data-k="${k}" ${App.opt(k) ? 'checked' : ''}><span><b>${n}</b><small>${d}</small></span></label>`).join('')}` })),
       { id: 'players', html: `<h3>Masadakiler</h3>${players.length ? `<ul class="plist">${players.map(([, p]) => `<li><i class="dot ${App.isOn(p) ? 'on' : ''}"></i>${esc(p.name)} <small>${p.role === 'gm' ? 'GM' : 'oyuncu'}${App.isOn(p) ? '' : ' · çevrimdışı'}</small></li>`).join('')}</ul>` : '<p class="muted">Henüz kimse bağlanmadı.</p>'}` },
-      { id: 'save', html: `<h3>Kaydet ve geri yükle</h3><p class="muted small">Her şey bu tarayıcıda otomatik kaydedilir. Oturum sonunda yedeği indir; başka gün aynı yerden devam etmek için geri yükle.</p>
-        <div class="btnrow"><button class="btn primary" data-act="export">Yedeği indir</button><label class="btn file">Yedeği geri yükle<input type="file" accept=".json,application/json" data-act="import" hidden></label></div>
+      { id: 'save', html: `<h3>Kaydet ve geri yükle</h3><p class="muted small">Her şey kendiliğinden kaydedilir: bu tarayıcıda, sunucuda ve oyuncuların cihazlarında. Sayfayı kapatıp açsan da kaldığın yerden devam edersin. Uzun ara vereceksen bir de dosya olarak indir.</p>
+        <div class="btnrow"><button class="btn primary" data-act="export">Yedeği indir</button><label class="btn file">Yedeği geri yükle<input type="file" accept=".json,application/json" data-act="import" hidden></label></div>${App.Session.backupHTML()}
         <button class="btn danger" data-act="reset">Masayı sıfırla…</button>` },
       { id: 'broker', card: false, html: `<p class="muted small">Bağlantı: ${esc(Net.BROKERS[S.broker].n)} (ücretsiz, herkese açık sunucu). Çalışmazsa: <button class="linkbtn" data-act="switchbroker">diğer sunucuya geç</button> (yeni link oluşur).</p>${App.footer()}` }
     ]);
@@ -183,13 +186,14 @@
     const old = S.scenes.find(x => x.name === name.trim());
     const sc = { id: old ? old.id : uid('s'), name: name.trim().slice(0, 40), ts: Date.now(), map: deep(S.meta.map || null), grid: deep(S.meta.grid || {}), fog: deep(S.meta.fog || null), toks: Object.values(S.toks).filter(t => t.kind === 'npc').map(t => { const x = deep(t); delete x.v; return x; }) };
     if (sc.map && sc.map.img && S.imgs[sc.map.img]) App.IDB.set('img:' + sc.map.img, S.imgs[sc.map.img]);
-    S.scenes = old ? S.scenes.map(x => x === old ? sc : x) : S.scenes.concat(sc);
-    App.save(); GM.render(); App.toast('"' + sc.name + '" kaydedildi.');
+    S.scenes = old ? S.scenes.map(x => x.id === old.id ? sc : x) : S.scenes.concat(sc);
+    App.saveGM(); GM.render(); App.toast('"' + sc.name + '" kaydedildi.');
   };
   GM.loadScene = async function (id) {
     const sc = S.scenes.find(x => x.id === id); if (!sc) return;
-    if (!await App.confirm('"' + sc.name + '" sahnesine geç?', 'Harita ve canavarlar bu sahneninkilerle değişir. Oyuncuların tokenları kalır. Şu anki sahneyi kaydetmediysen kaybolur.', 'Geç')) return;
+    if (!await App.confirm('"' + sc.name + '" sahnesine geç?', 'Harita ve canavarlar bu sahneninkilerle değişir. Oyuncuların tokenları kalır. Şu anki hali de otomatik yedeklenir.', 'Geç')) return;
     if (sc.map && sc.map.img && !S.imgs[sc.map.img]) { const d = await App.IDB.get('img:' + sc.map.img); if (d) S.imgs[sc.map.img] = d; }
+    App.Session.backup('"' + sc.name + '" açılmadan önce');
     const m = deep(S.meta), old = m.map && m.map.img;
     Object.values(S.toks).forEach(t => { if (t.kind === 'npc') App.delTok(t.id, true); });
     m.map = deep(sc.map); m.grid = deep(sc.grid); m.fog = deep(sc.fog); if (!m.fog) delete m.fog;
@@ -232,7 +236,7 @@
       case 'rollfor': { const a = S.sent.find(x => x.id === b.dataset.q); if (a && c) answer(c, a); break; }
       case 'savescene': GM.saveScene(); break;
       case 'loadscene': GM.loadScene(id); break;
-      case 'delscene': { const sc = S.scenes.find(x => x.id === id); if (sc && await App.confirm('Sahneyi sil?', '"' + sc.name + '" kayıtlı sahnelerden silinecek. Masadaki harita değişmez.', 'Sil')) { S.scenes = S.scenes.filter(x => x !== sc); App.save(); GM.render(); } break; }
+      case 'delscene': { const sc = S.scenes.find(x => x.id === id); if (sc && await App.confirm('Sahneyi sil?', '"' + sc.name + '" kayıtlı sahnelerden silinecek. Masadaki harita değişmez.', 'Sil')) { S.scenes = S.scenes.filter(x => x !== sc && x.id !== sc.id); App.saveGM(); GM.render(); } break; }
       case 'fogall': App.Board.fogAll(v === '1'); break;
       case 'tool': App.Board.tool = v; renderTools(); App.Board.render(); break;
       case 'brush': App.Board.brush = +v; renderTools(); break;

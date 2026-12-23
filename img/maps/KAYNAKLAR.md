@@ -1,0 +1,22 @@
+# Harita resimlerinin kaynakları
+
+Bu klasördeki haritaların hepsi serbest lisanslıdır. Her birinin yanında `-kucuk.jpg` adlı küçük önizlemesi durur. CC BY 4.0 olanlarda çizenin adı yazılmalıdır; site bunu haritanın önizleme penceresinde gösterir. Listede olmayan haritalar resim değildir, tarayıcıda çizilir (`js/maps.js`).
+
+| Dosya | Ad | Çizen | Lisans | Link | Değişiklik |
+|---|---|---|---|---|---|
+| ferrin-cavern.jpg | Göllü mağara | Ferrin | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/cavern-battlemap | JPEG'e çevrildi |
+| goblin-ini.jpg | Goblin ini (319 Goblin Lair) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-july-26 | Küçültüldü, ölçek yazısı silindi |
+| gozlemevi.jpg | Yıkık gözlemevi (320 The Anfoor Observatory) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-july-26 | Küçültüldü, ölçek yazısı silindi |
+| tuzakli-kasa.jpg | Tuzaklı kasa dairesi (322 Jyker's Trapped Vault) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-july-26 | Küçültüldü, ölçek yazısı silindi |
+| kilise-mezarlik.jpg | Kilise ve mezarlık (309 Church and Graveyard) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-may-26 | Üst bölümü kırpıldı, küçültüldü |
+| kilise-alti.jpg | Kilisenin altındaki mağara (309 Church and Graveyard) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-may-26 | Sağ alt bölümü kırpıldı |
+| hirsizlar-loncasi.jpg | Hırsızlar loncası (310 The Avocado Guild Lair) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-may-26 | Küçültüldü |
+| cesmeli-odalar.jpg | Çeşmeli altın odalar (312 Fountain of Sorrow) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-may-26 | Sol bölümü kırpıldı, küçültüldü |
+| kafatasi-kulube.jpg | Kafatası kulübe (313 Tammy's Skull House) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-may-26 | Sol bölümü kırpıldı |
+| mese-malikanesi.jpg | Meşe malikânesi (325 Oakleaf Manor - 2) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-august-26 | Küçültüldü |
+| sessiz-bekciler.jpg | Sessiz bekçiler (327 The Silent Automata) | Elven Tower Cartography | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | https://elven-tower.itch.io/stock-art-maps-creative-commons-august-26 | Yazılı üst satırı kırpıldı, küçültüldü |
+| yeralti-tunelleri.jpg | Yeraltı tünelleri (Cavern Complex and Undertunnels) | Kevin Crawford, Sine Nomine Publishing | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/maps-for-an-africanfantasy-inspired-book-spears-of-the-dawn | Alt yarısı kırpıldı, renklendirildi |
+| turbe-labirenti.jpg | Türbe labirenti (Tombhouse Palace) | Kevin Crawford, Sine Nomine Publishing | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/maps-for-an-africanfantasy-inspired-book-spears-of-the-dawn | Üst yarısı kırpıldı, renklendirildi |
+| tapinak-kosku.jpg | Tapınak köşkü (Shrine Estate) | Kevin Crawford, Sine Nomine Publishing | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/maps-for-an-africanfantasy-inspired-book-spears-of-the-dawn | Üst yarısı kırpıldı, kağıt rengi verildi |
+| eski-manastir.jpg | Eski manastır (Temple) | Dyson Logos | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/south-east-asian-inspired-maps-by-dyson-logos-scarlet-heroes | Küçültüldü, kağıt rengi verildi; kare ölçüsü tahminidir |
+| yikik-zindan.jpg | Yıkık zindan (Dungeon) | Dyson Logos | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/south-east-asian-inspired-maps-by-dyson-logos-scarlet-heroes | Küçültüldü, kağıt rengi verildi; kare ölçüsü tahminidir |

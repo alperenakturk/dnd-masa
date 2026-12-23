@@ -11,9 +11,29 @@
 <link rel="preload" href="fonts/alegreya-sans-latin-ext-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/alegreya-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/alegreya-latin-ext-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/maps.css?v=3">
+<link rel="stylesheet" href="css/music.css?v=3">
+<link rel="stylesheet" href="css/masa3.css?v=3">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="img/ikon-192.png">
 </head>
 <body>
+<script>
+/* Zayıf internette dosyalardan biri inmezse sayfa karanlık kalmasın: iki kez kendisi dener, olmazsa söyler. */
+(function () {
+  var bad = 0, K = 'dm.boot'; addEventListener('error', function (e) { var t = e.target; if (t && (t.tagName === 'SCRIPT' || t.rel === 'stylesheet')) bad++; }, true);
+  addEventListener('load', function () {
+    var n = 0; try { n = +sessionStorage.getItem(K) || 0; } catch (e) { }
+    if (!bad && window.App && App.Session) { try { sessionStorage.removeItem(K); } catch (e) { } return; }
+    if (n < 2) { try { sessionStorage.setItem(K, n + 1); setTimeout(function () { location.reload(); }, 700 + n * 1500); return; } catch (e) { } }
+    if (window.mqtt && window.D && window.R && window.Net && window.App && App.Session && App.Board && App.Sheet) return;
+    var d = document.createElement('div'); d.setAttribute('style', 'position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#2a1e16;color:#efe3c7;font:18px/1.5 system-ui,sans-serif;text-align:center;z-index:99');
+    d.innerHTML = '<div><p>Sayfa tam inmedi, internet zayıf olabilir.<br>Kaydettiğin hiçbir şey silinmedi.</p><button style="font:inherit;padding:12px 24px;border:0;border-radius:6px;background:#8a2f27;color:#fff">Tekrar dene</button></div>';
+    d.querySelector('button').onclick = function () { try { sessionStorage.removeItem(K); } catch (e) { } location.reload(); }; document.body.appendChild(d);
+  });
+})();
+</script>
 <div id="gate" hidden></div>
 
 <div id="app" hidden>
@@ -21,12 +41,14 @@
     <div class="brand"><span class="logo-slot" aria-hidden="true"></span><b id="hdr-title">Masa</b><span class="roomcode" id="hdr-room"></span></div>
     <span id="conn" class="conn connecting">Bağlanıyor…</span>
     <span id="hdr-gm" class="gmstate"></span>
+    <button class="findbtn" data-find aria-label="Ara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><span>Ara</span></button>
     <button class="me" id="hdr-me" data-act="menu" title="Menü"></button>
   </header>
 
   <main class="stage">
     <div class="table">
       <section id="tab-board" class="board-pane" aria-label="Harita"></section>
+      <div id="netbar" role="status" hidden></div>
       <div id="turnbar" hidden></div>
       <div id="gmtools" hidden></div>
       <div id="rail" hidden></div>
@@ -54,31 +76,36 @@
 <div id="rollcards" aria-live="polite"></div>
 <div id="toasts"></div>
 <canvas id="fxcanvas" aria-hidden="true"></canvas>
+<div id="hand" class="hand" hidden></div>
 <dialog id="dialog"></dialog>
 
-<script src="vendor/mqtt.min.js"></script>
-<script src="vendor/qrcode.js"></script>
-<script src="js/data.js"></script>
-<script src="js/spells2.js"></script>
-<script src="js/items.js"></script>
-<script src="js/guide-data.js"></script>
-<script src="js/icons.js"></script>
-<script src="js/itemicons.js"></script>
-<script src="js/monsters.js"></script>
-<script src="js/rules.js"></script>
-<script src="js/avatar.js"></script>
-<script src="js/fx.js"></script>
-<script src="js/net.js"></script>
-<script src="js/app.js"></script>
-<script src="js/board.js"></script>
-<script src="js/bestiary.js"></script>
-<script src="js/maps.js"></script>
-<script src="js/music.js"></script>
-<script src="js/sheet.js"></script>
-<script src="js/bag.js"></script>
-<script src="js/wizard.js"></script>
-<script src="js/guide.js"></script>
-<script src="js/gm.js"></script>
-<script>document.querySelectorAll('.logo-slot').forEach(e => e.outerHTML = App.logo());</script>
+<script src="vendor/mqtt.min.js?v=3"></script>
+<script src="vendor/qrcode.js?v=3"></script>
+<script src="js/data.js?v=3"></script>
+<script src="js/spells2.js?v=3"></script>
+<script src="js/items.js?v=3"></script>
+<script src="js/guide-data.js?v=3"></script>
+<script src="js/gm-data.js?v=3"></script>
+<script src="js/icons.js?v=3"></script>
+<script src="js/itemicons.js?v=3"></script>
+<script src="js/monsters.js?v=3"></script>
+<script src="js/rules.js?v=3"></script>
+<script src="js/avatar.js?v=3"></script>
+<script src="js/fx.js?v=3"></script>
+<script src="js/net.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
+<script src="js/board.js?v=3"></script>
+<script src="js/bestiary.js?v=3"></script>
+<script src="js/maps.js?v=3"></script>
+<script src="js/music.js?v=3"></script>
+<script src="js/sheet.js?v=3"></script>
+<script src="js/bag.js?v=3"></script>
+<script src="js/wizard.js?v=3"></script>
+<script src="js/guide.js?v=3"></script>
+<script src="js/search.js?v=3"></script>
+<script src="js/gmtools.js?v=3"></script>
+<script src="js/gm.js?v=3"></script>
+<script src="js/session.js?v=3"></script>
+<script>document.querySelectorAll('.logo-slot').forEach(e => e.outerHTML = window.App ? App.logo() : '');</script>
 </body>
 </html>

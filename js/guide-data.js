@@ -423,13 +423,13 @@
       { t: "Harita hep önünde", d: "Parmağınla kaydır, iki parmakla yakınlaştır. Kendi taşını sürükleyerek yürü." },
       { t: "Sağdaki simgeler", d: "Zar, Saldır, Büyü, Beceri, Çanta ve Can buradan açılır. Dokun, seç, harita yerinde kalsın." },
       { t: "Alttaki kart sensin", d: "Canını ve sıranın gelip gelmediğini burada görürsün. Sıra sana geçince kart haber verir." },
-      { t: "Takılırsan Menü", d: "Karakter kağıdın, aranabilir rehber ve ayarlar Menü'de. En kolayı yine de GM'e sormak." }
+      { t: "Takılırsan büyüteç", d: "Üstteki büyütece dokun, aklına gelen kelimeyi yaz: siper, iksir, ateş topu. Karakter kağıdın ve çıkış Menü'de." }
     ],
     gm: [
       { t: "Oyun", d: "Grubun canı, savaş sırası ve oyunculardan zar isteme burada. Harita hep solda; oyuncular aynısını telefonunda görür." },
-      { t: "Sahne", d: "Hazır haritalardan birini seç, müziği aç, ortamı değiştir. Oyunculara anında yansır." },
+      { t: "Sahne", d: "Hazır haritalardan birini seç, oyunculara anında yansır. Müzik ve ses efektleri de burada, senin cihazından çalar." },
       { t: "Canavar", d: "Düşmanı ara, sayısını seç, haritaya koy. Canı ve saldırıları hazır gelir." },
-      { t: "Zar ve Rehber", d: "Zarlarını Zar'dan at. Bir kurala takılırsan Rehber'de ara, birkaç saniyede bulursun." },
+      { t: "Rehber ve Ara", d: "Rehber'de GM yazıları, hazır maceralar, üreteçler ve notların var. Üstteki Ara düğmesi hepsini tek kutudan bulur." },
       { t: "Ayarlar", d: "Masanın bağlantısını buradan paylaş, oyuncuların neleri görebileceğini buradan seç." }
     ]
   };

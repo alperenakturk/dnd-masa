@@ -94,21 +94,23 @@
     const m = getMon(k); if (!m) return;
     App.dialog(`<form method="dialog" class="dlg statblock">${statHTML(m)}<div class="btnrow end"><button value="no" class="btn">Kapat</button></div></form>`);
   };
+  B.openAdd = k => openAdd(k);
   async function openAdd(k) {
     const m = getMon(k); if (!m) return;
     const v = await App.dialog(`<form method="dialog" class="dlg statblock">${statHTML(m)}
       <div class="addrow">
         <label class="field">Kaç tane<input name="count" type="number" min="1" max="12" value="1" inputmode="numeric"></label>
         <div><label class="check"><input type="checkbox" name="roll"> HP'yi zarla belirle (${esc(m.hd)})</label>
-        <label class="check"><input type="checkbox" name="hide" checked> HP'yi oyunculardan gizle</label></div>
+        <label class="check"><input type="checkbox" name="hide" checked> HP'yi oyunculardan gizle</label>
+        <label class="check"><input type="checkbox" name="hid"> Gizli ekle: sen görünür yapana kadar oyuncular görmez</label></div>
       </div>
       <div class="btnrow end"><button value="no" class="btn" formnovalidate>Vazgeç</button><button value="yes" class="btn primary">Haritaya ekle</button></div></form>`);
     if (v !== 'yes') return;
     const f = $('#dialog form');
-    B.add(k, Math.max(1, Math.min(12, parseInt(f.count.value, 10) || 1)), f.roll.checked, f.hide.checked);
+    B.add(k, Math.max(1, Math.min(12, parseInt(f.count.value, 10) || 1)), f.roll.checked, f.hide.checked, f.hid.checked);
   }
   // Haritaya ekle. Aynı addan önceden varsa numara kaldığı yerden devam eder (Goblin 3, Goblin 4…).
-  B.add = function (k, n, rollHp, hide) {
+  B.add = function (k, n, rollHp, hide, hid) {
     const m = getMon(k); if (!m) return [];
     const size = D.SIZES[m.sz][1];
     const used = new Set(Object.values(S.toks).map(t => t.name));
@@ -123,7 +125,7 @@
       const hp = rollHp ? Math.max(1, R.rollDice(m.hd, {}).total) : m.hp;
       const at = App.Board ? App.Board.freeCell(Math.round(c.x), Math.round(c.y), size) : { x: c.x + i, y: c.y };
       const t = { id: uid('t'), kind: 'npc', name, x: at.x, y: at.y, size, hp, maxHp: hp, ac: m.ac, init: mod(m.ab[1]), hideHp: !!hide,
-        atk: { b: first.b || 0, dmg: first.d || '1d4' }, mon: k, icon: m.ic, color: m.col, cr: m.cr, img: null, cond: [] };
+        atk: { b: first.b || 0, dmg: first.d || '1d4' }, mon: k, icon: m.ic, color: m.col, cr: m.cr, img: null, cond: [] }; if (hid) t.hid = 1;
       App.setTok(t, true); made.push(t);
     }
     App.render(); App.toast(n > 1 ? `${n} ${m.n} haritaya eklendi.` : `${made[0].name} haritaya eklendi.`);

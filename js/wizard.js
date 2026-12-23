@@ -7,7 +7,8 @@
   const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const any = a => a[R.rnd(a.length) - 1];
   const Wz = App.Wizard = {};
-  let mode = '', W = null, W0 = '', step = 0, isNew = false, eqEdited = false, hero = null, filter = 'all', lookTab = 'body', full = true, drawn = '';
+  let mode = '', W = null, W0 = '', step = 0, isNew = false, eqEdited = false, hero = null, filter = 'all', lookTab = 'body', full = true, drawn = '', touched = false, draft = null, lib = [], fromLib = false, sugg = { sp: '', l: [] };
+  const quiz = { where: '', power: '', role: '', ease: '' };
   const el = () => $('#wizard');
 
   // ---------- Aç / kapat ----------
@@ -23,7 +24,11 @@
   Wz.close = close;
   Wz.isOpen = () => !!mode;
   function own0(c) { if (App.isGM()) { c.owner = null; c.npc = true; } else { c.owner = S.me.pid; c.ownerName = S.me.name; c.npc = false; } }
-  Wz.start = function () { isNew = true; W = null; hero = null; filter = 'all'; show('pick'); };
+  Wz.start = function () {
+    isNew = true; W = null; hero = null; filter = 'all'; touched = false; fromLib = false; draft = null; lib = []; show('pick');
+    // Yarım kalan karakter ve bu cihazda daha önce oynananlar
+    Promise.all([App.Session.draft(), App.Session.library()]).then(([d, l]) => { draft = d; lib = App.isGM() ? [] : l; if (mode === 'pick') draw(); });
+  };
   Wz.open = function (c, at) {
     if (!c) return Wz.start();
     isNew = false; W = deep(c); App.fixChar(W); W._method = 'man'; eqEdited = true;
@@ -55,7 +60,7 @@
     if (h.giant) c.giant = h.giant; if (h.ancestry) c.ancestry = h.ancestry;
     c.avatar = Object.assign(Avatar.random(h.species, h.cls), { mark: 0, acc: 0, eyeColor: 0, helm: false }, h.avatar, { kind: 'gen' });
     classDefaults(c); R.autoFill(c);
-    c.notes = h.story + (h.trait ? '\n\nHuyu: ' + h.trait : '');
+    c.notes = h.story; c.pers = Object.assign(ideas(), h.trait ? { trait: h.trait } : {});
     return c;
   }
   function randomChar() {
@@ -64,9 +69,11 @@
     const sp = D.SPECIES[c.species]; c.lineage = sp.lineages ? any(Object.keys(sp.lineages)) : '';
     c.ancestry = any(Object.keys(D.DRAGON)); c.giant = any(Object.keys(D.GIANT));
     c.avatar = Avatar.random(c.species, c.cls); c.name = rndName(c.species);
-    classDefaults(c); R.autoFill(c); c.notes = ideas(); return c;
+    classDefaults(c); R.autoFill(c); c.pers = ideas(); return c;
   }
-  function ideas() { const I = D.IDEAS; return I ? `Huyu: ${any(I.trait)}\nAmacı: ${any(I.goal)}\nKorkusu: ${any(I.fear)}\nTuhaflığı: ${any(I.quirk)}` : ''; }
+  const PERS = [['trait', 'Huyu', 'ör. En kötü durumda bile şaka yapar.'], ['goal', 'Amacı', 'ör. Kayıp kardeşini bulmak.'], ['fear', 'Korkusu', 'ör. Derin su.'], ['quirk', 'Tuhaflığı', 'ör. Kılıcıyla konuşur.']];
+  Wz.PERS = PERS;
+  function ideas() { const I = D.IDEAS || {}; return Object.fromEntries(PERS.map(([k]) => [k, I[k] ? any(I[k]) : ''])); }
 
   // ---------- Ortak parçalar ----------
   const STYLE = [['all', 'Hepsi'], ['easy', 'Kolay'], ['melee', 'Yakın dövüş'], ['ranged', 'Uzaktan'], ['magic', 'Büyü'], ['heal', 'İyileştirme'], ['sneak', 'Gizlilik']];
@@ -82,26 +89,57 @@
   }
   function draw() {
     if (!mode) return;
-    if (mode === 'pick') drawPick(); else if (mode === 'hero') drawHero(); else drawSteps();
+    if (mode === 'pick') drawPick(); else if (mode === 'quiz') drawQuiz(); else if (mode === 'hero') drawHero(); else drawSteps();
+    // Sayfa kapanırsa yarım kalan karakter kaybolmasın.
+    if (isNew && W && (mode === 'steps' || (mode === 'hero' && touched))) App.Session.saveDraft({ W: deep(W), mode, step, hero: hero ? hero.k : '', lib: fromLib, eq: eqEdited });
   }
 
   // ---------- 1) Hazır kahramanlar ----------
   function drawPick() {
     const H = (D.HEROES || []).filter(h => { const r = D.REC[h.cls]; return filter === 'all' || (filter === 'easy' ? r.ease === 1 : r.style.includes(filter)); }).sort((a, b) => D.REC[a.cls].ease - D.REC[b.cls].ease);
     const { body, moved } = shell('<button class="btn ghost" data-wz="close">Kapat</button><b class="wiz-t">Karakterini seç</b><button class="btn ghost" data-wz="scratch">Kendim kur</button>', '', 'pick');
-    setHTML(body, `<h2>Kim olmak istersin?</h2>
+    const hv = partyView();
+    setHTML(body, `${draft ? `<section class="draftbox"><img src="${App.avatarURL(draft.W)}" alt=""><span><b>Yarım kalan karakterin var</b><small>${esc(draft.W.name || 'Adsız')} · ${esc(kind(draft.W))} · ${App.Session.ago(draft.ts)}</small></span><button class="btn primary" data-wz="draft">Devam et</button><button class="btn ghost" data-wz="nodraft">Sil</button></section>` : ''}
+      ${lib.length ? `<details class="more libbox"><summary>Daha önce oynadığın karakterler (${lib.length})</summary><p class="muted small">Birini seçersen kopyası bu masaya gelir; canı ve hakları dolu başlar.</p><div class="ccs">${lib.map((x, i) => `<button class="cc" data-wz="lib" data-v="${i}"><img src="${x.img || App.avatarURL(x.c)}" alt=""><span><b>${esc(x.c.name || 'İsimsiz')}</b><small>${esc(kind(x.c))} ${+x.c.level || 1}${x.title ? ' · ' + esc(x.title) : ''}</small></span></button>`).join('')}</div></details>` : ''}
+      <h2>Kim olmak istersin?</h2>
       <p class="muted">Bir kahramana dokun. Adını ve görünüşünü sonra değiştirirsin, hesapların hepsi hazır.</p>
+      ${hv.text ? `<p class="partyhint">${hv.text}</p>` : ''}
+      <button class="way quizbtn" data-wz="quiz"><b>Kararsızım, bana uygun olanı bul</b><small>Dört kısa soru, yarım dakika.</small></button>
       <div class="chips scroll">${STYLE.map(([k, n]) => `<button class="chip ${filter === k ? 'on' : ''}" data-wz="filter" data-v="${k}" aria-pressed="${filter === k}">${n}</button>`).join('')}</div>
       <div class="heroes">${H.map(h => { const c = D.CLASSES[h.cls], r = D.REC[h.cls]; return `<button class="hero" data-wz="hero" data-v="${h.k}"><img src="${heroFig(h)}" alt=""><span><b>${esc(h.n)}</b><em>${esc(D.SPECIES[h.species].n)} ${esc(c.n)}</em><small>${esc(h.blurb)}</small><i class="ease e${r.ease}">${EASE[r.ease]}</i></span></button>`; }).join('')}</div>
       <div class="otherways"><button class="way" data-wz="scratch"><b>Kendim kurayım</b><small>Sınıf, ırk, geçmiş, büyü: her şeyi adım adım seç. Her adımda önerilenler işaretli. 5–10 dakika.</small></button>
         <button class="way" data-wz="random"><b>Şansıma ne çıkarsa</b><small>Site sana rastgele bir karakter yapsın, beğenmezsen yeniden dene.</small></button></div>`);
     if (moved) body.scrollTop = 0;
   }
+  const kind = c => `${(D.SPECIES[c.species] || { n: '' }).n} ${(D.CLASSES[c.cls] || { n: '' }).n}`.trim();
+  // Grupta kimler var, ne eksik?
+  function partyView() {
+    const l = Object.values(S.chars).filter(c => !c.npc && c.owner !== S.me.pid && D.CLASSES[c.cls]), set = new Set(l.map(c => c.cls)); if (!l.length) return { set, text: '' };
+    const has = a => a.some(k => set.has(k));
+    const miss = [['iyileştirebilen biri', ['cleric', 'druid', 'bard', 'paladin']], ['önde duracak sağlam biri', ['fighter', 'barbarian', 'paladin']], ['kilit açıp gizlice dolaşacak biri', ['rogue', 'ranger', 'monk']], ['uzaktan büyü yapan biri', ['wizard', 'sorcerer', 'warlock', 'druid', 'bard']]].filter(([, a]) => !has(a));
+    const names = [...set].map(k => D.CLASSES[k].n);
+    return { set, text: `<b>Grupta şimdilik:</b> ${esc(names.join(', '))}.${miss.length ? ` Henüz ${esc(miss[0][0])} yok (${miss[0][1].slice(0, 3).map(k => esc(D.CLASSES[k].n)).join(', ')}). Yine de içinden geleni seç.` : ' Dengeli bir grup, ne seçsen olur.'}` };
+  }
+  // ---------- Bana uygun olanı bul ----------
+  const QZ = [['where', 'Savaşta nerede durursun?', [['near', 'Düşmanın dibinde'], ['far', 'Uzakta, güvende'], ['', 'Fark etmez']]],
+    ['power', 'Gücün nereden gelsin?', [['weapon', 'Silahımdan'], ['magic', 'Büyüden'], ['both', 'İkisinden de biraz']]],
+    ['role', 'En çok ne yapmak istersin?', [['hit', 'Çok hasar vurmak'], ['help', 'Arkadaşlarımı korumak'], ['sneak', 'Gizlice iş çevirmek'], ['talk', 'Konuşup ikna etmek']]],
+    ['ease', 'Kurallarla aran nasıl?', [['easy', 'İlk oyunum, kolay olsun'], ['', 'Biraz uğraşırım']]]];
+  const FIT = { barbarian: ['near', 'weapon', 'hit help'], bard: ['far', 'magic', 'help talk'], cleric: ['near far', 'both magic', 'help'], druid: ['far', 'magic', 'help hit'], fighter: ['near far', 'weapon', 'hit help'], monk: ['near', 'weapon', 'hit sneak'], paladin: ['near', 'both', 'help hit talk'], ranger: ['far', 'both weapon', 'hit sneak'], rogue: ['near far', 'weapon', 'sneak hit talk'], sorcerer: ['far', 'magic', 'hit talk'], warlock: ['far', 'magic both', 'hit talk'], wizard: ['far', 'magic', 'hit sneak'] };
+  function drawQuiz() {
+    const { body, moved } = shell('<button class="btn ghost" data-wz="back">Geri</button><b class="wiz-t">Bana uygun olanı bul</b><button class="btn ghost" data-wz="close">Kapat</button>', '', 'quiz');
+    const n = Object.values(quiz).filter(Boolean).length;
+    const score = k => { const f = FIT[k]; return (quiz.where && f[0].includes(quiz.where) ? 2 : 0) + (quiz.power && f[1].includes(quiz.power) ? (f[1].startsWith(quiz.power) ? 3 : 2) : 0) + (quiz.role && f[2].includes(quiz.role) ? (f[2].startsWith(quiz.role) ? 3 : 2) : 0) + (quiz.ease === 'easy' ? (3 - D.REC[k].ease) * 1.5 : 0) - D.REC[k].ease * .1; };
+    const top = (D.HEROES || []).slice().sort((a, b) => score(b.cls) - score(a.cls)).slice(0, 3);
+    setHTML(body, `<div class="quiz">${QZ.map(([k, q, a]) => `<section><h3>${q}</h3><div class="chips">${a.map(([v, t]) => `<button class="chip ${quiz[k] === v && (v || quiz['_' + k]) ? 'on' : ''}" data-wz="qz" data-g="${k}" data-v="${v}">${t}</button>`).join('')}</div></section>`).join('')}
+      <h2>${n ? 'Sana en uygunları' : 'Cevapladıkça öneriler değişir'}</h2><div class="heroes">${top.map(h => { const r = D.REC[h.cls], L = own((D.LORE || {}).cls, h.cls) || {}; return `<button class="hero" data-wz="hero" data-v="${h.k}"><img src="${heroFig(h)}" alt=""><span><b>${esc(D.CLASSES[h.cls].n)}</b><em>${esc(h.n)}, ${esc(D.SPECIES[h.species].n)}</em><small>${esc(L.play || h.blurb)}</small><i class="ease e${r.ease}">${EASE[r.ease]}</i></span></button>`; }).join('')}</div></div>`);
+    if (moved) body.scrollTop = 0;
+  }
   function drawHero() {
     const o = R.compute(W), L = own((D.LORE || {}).cls, W.cls) || {}, a = o.attacks[0];
     const { body, moved } = shell('<button class="btn ghost" data-wz="back">Geri</button><b class="wiz-t">Kahramanın</b><button class="btn ghost" data-wz="close">Kapat</button>',
       '<button class="btn" data-wz="tune">Ayrıntıları seçeyim</button><button class="btn primary" data-wz="save">Bununla oyna</button>', 'hero');
-    setHTML(body, `<div class="heropage"><div class="hp-fig"><img src="${figure(W)}" alt="">${hero ? '' : '<button class="btn" data-wz="random">Yeniden dene</button>'}</div><div>
+    setHTML(body, `<div class="heropage"><div class="hp-fig"><img src="${figure(W)}" alt="">${hero || fromLib ? '' : '<button class="btn" data-wz="random">Yeniden dene</button>'}</div><div>
       <h2>${esc(o.sp.n)} ${esc(o.cl.n)} <small class="ease e${D.REC[W.cls].ease}">${EASE[D.REC[W.cls].ease]}</small></h2>
       <label class="field">Adı<span class="inrow"><input data-wz-in="name" value="${esc(W.name)}" maxlength="30" autocomplete="off"><button class="btn" data-wz="rname">Rastgele</button></span></label>
       ${hero ? `<p class="lead">${esc(hero.blurb)}</p>` : ''}<p>${esc(L.play || o.cl.d)}</p>
@@ -114,7 +152,7 @@
     </div></div>`);
     if (moved) body.scrollTop = 0;
   }
-  const ownerPick = () => (App.isGM() && isNew ? `<label class="field">Bu karakter kimin?<select data-wz-in="owner"><option value="">Benim (NPC)</option>${Object.entries(S.pres).filter(([, p]) => p.name && p.role !== 'gm').map(([pid, p]) => `<option value="${pid}" ${W.owner === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : '');
+  const ownerPick = () => (App.isGM() && isNew ? `<label class="field">Bu karakter kimin?<select data-wz-in="owner"><option value="">Benim (NPC)</option>${App.players().filter(([, p]) => p.role !== 'gm').map(([pid, p]) => `<option value="${pid}" ${W.owner === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : '');
 
   // ---------- Görünüş düzenleyici ----------
   function lookOpts() {
@@ -258,13 +296,21 @@
       return `<h2>Adın ve hikâyen</h2>
         <label class="field">Karakterin adı<span class="inrow"><input data-wz-in="name" value="${esc(W.name)}" maxlength="30" placeholder="${L ? esc(L.names.k[0] + ', ' + L.names.e[0]) : ''}" autocomplete="off"><button class="btn" data-wz="rname">Rastgele</button></span></label>
         ${ownerPick()}
-        <label class="field">Hikâyen<textarea rows="7" data-wz-in="notes" placeholder="Nereden geliyorsun, neyin peşindesin? Boş da bırakabilirsin.">${esc(W.notes)}</textarea></label>
-        <div class="btnrow"><button class="btn" data-wz="idea">Rastgele fikir ver</button></div>
+        <div class="chips names" aria-label="Ad önerileri">${nameIdeas().map(n => `<button class="chip ${W.name === n ? 'on' : ''}" data-wz="setname" data-v="${esc(n)}">${esc(n)}</button>`).join('')}<button class="chip add" data-wz="morenames">Başka adlar</button></div>
+        <h3>Kişiliğin</h3><p class="muted small">Masada nasıl konuşacağını bunlar belirler. Hazır fikirlerden al ya da kendin yaz, boş da bırakabilirsin.</p>
+        <div class="pers">${PERS.map(([k, n, ph]) => `<label class="field">${n}<span class="inrow"><input data-wz-in="pers-${k}" value="${esc((W.pers || {})[k] || '')}" maxlength="120" placeholder="${esc(ph)}" autocomplete="off"><button class="btn" data-wz="idea" data-v="${k}">Fikir ver</button></span></label>`).join('')}</div>
+        <div class="btnrow"><button class="btn" data-wz="idea">Hepsine fikir ver</button></div>
+        <label class="field">Hikâyen<textarea rows="6" data-wz-in="notes" placeholder="Nereden geliyorsun, neyin peşindesin? Boş da bırakabilirsin.">${esc(W.notes)}</textarea></label>
         <h3>Özet</h3><div class="summary"><p><b>Seviye ${o.lvl} ${esc(o.sp.n)} ${esc(o.cl.n)}</b> (${esc(o.bg.n)})</p>
           <p>Can <b>${o.maxHp}</b> · AC <b>${o.ac}</b> · İnisiyatif <b>${sg(o.init)}</b> · Hız <b>${String(o.speed).replace('.', ',')} m</b></p><p>${D.ABIL.map(([a, , s]) => `${s} <b>${o.score[a]}</b> (${sg(o.mod[a])})`).join(' · ')}</p>
           ${miss.length ? `<p class="warn">Eksik kalanlar: ${miss.map(esc).join(', ')}. ${fillBtn('all', 'Benim için tamamla')}</p>` : '<p class="ok">Her şey tamam.</p>'}</div>`;
     }
   };
+
+  function nameIdeas(more) {
+    if (more || sugg.sp !== W.species || !sugg.l.length) { const l = new Set(); for (let i = 0; i < 40 && l.size < 5; i++) l.add(rndName(W.species)); sugg = { sp: W.species, l: [...l] }; }
+    return sugg.l;
+  }
 
   // ---------- Olaylar ----------
   const nameBox = () => { const i = $('[data-wz-in="name"]', el()); if (i) W.name = i.value.trim().slice(0, 30); };
@@ -274,13 +320,26 @@
     if (W && mode !== 'pick') nameBox();
     switch (b.dataset.wz) {
       case 'close':
-        if (mode === 'steps' && (isNew || JSON.stringify(W) !== W0) && !await App.confirm('Kapat?', isNew ? 'Bu karakter kaydedilmeden kapanacak.' : 'Kaydedilmemiş değişiklikler kaybolur.', 'Kapat')) return;
+        if (mode === 'steps' && !isNew && JSON.stringify(W) !== W0 && !await App.confirm('Kapat?', 'Kaydedilmemiş değişiklikler kaybolur.', 'Kapat')) return;
+        if (isNew && W && (mode === 'steps' || touched)) App.toast('Yarım kalan karakterin saklandı, istediğinde devam edersin.');
         close(); return;
+      case 'draft': W = App.fixChar(deep(draft.W)); own0(W); if (fixedLvl()) W.level = fixedLvl(); hero = D.HEROES.find(h => h.k === draft.hero) || null; fromLib = !!draft.lib; eqEdited = !!draft.eq; step = Math.max(0, draft.step || 0); touched = true; W0 = ''; show(draft.mode === 'hero' ? 'hero' : 'steps'); return;
+      case 'nodraft': draft = null; App.Session.dropDraft(); break;
+      case 'lib': {
+        const x = lib[+v]; if (!x) return;
+        W = App.fixChar(deep(x.c)); Object.assign(W, { id: R.blankChar().id, v: 0, ready: false, cond: [], death: { s: 0, f: 0 }, hp: { cur: null, temp: 0 }, slots: {}, res: {}, hdUsed: 0, toggles: {}, _method: 'man' }); delete W.by; own0(W);
+        if (fixedLvl()) W.level = fixedLvl(); if (W.avatar && W.avatar.kind === 'img') W.avatar = Object.assign({}, W.avatar, x.img ? { img: App.addImg(x.img) } : { kind: 'gen' });
+        R.autoFill(W); hero = null; fromLib = true; eqEdited = true; Wz.lookOpen = false; touched = true; show('hero'); return;
+      }
+      case 'quiz': show('quiz'); return;
+      case 'qz': quiz[b.dataset.g] = v; quiz['_' + b.dataset.g] = v ? '' : 1; break;
+      case 'setname': W.name = v; touched = true; break;
+      case 'morenames': nameIdeas(true); break;
       case 'filter': filter = v; break;
-      case 'hero': hero = D.HEROES.find(h => h.k === v); W = heroChar(hero, startLvl()); Wz.lookOpen = false; show('hero'); return;
-      case 'random': hero = null; W = randomChar(); Wz.lookOpen = false; show('hero'); return;
+      case 'hero': touched = false; fromLib = false; hero = D.HEROES.find(h => h.k === v); W = heroChar(hero, startLvl()); Wz.lookOpen = false; show('hero'); return;
+      case 'random': touched = false; fromLib = false; hero = null; W = randomChar(); Wz.lookOpen = false; show('hero'); return;
       case 'back': case 'start': W = null; hero = null; show('pick'); return;
-      case 'scratch': W = R.blankChar(); own0(W); W.level = startLvl(); classDefaults(W); W.avatar = Object.assign(Avatar.random('human', W.cls), { acc: 0, mark: 0 }); eqEdited = false; step = 0; show('steps'); W0 = JSON.stringify(W); return;
+      case 'scratch': fromLib = false; hero = null; W = R.blankChar(); own0(W); W.level = startLvl(); classDefaults(W); W.avatar = Object.assign(Avatar.random('human', W.cls), { acc: 0, mark: 0 }); eqEdited = false; step = 0; show('steps'); W0 = JSON.stringify(W); return;
       case 'tune': eqEdited = false; step = 0; show('steps'); return;
       case 'edlook': Wz.lookOpen = !Wz.lookOpen; break;
       case 'ltab': lookTab = v; break;
@@ -292,7 +351,7 @@
       case 'save': return save();
       case 'level': { const l = Math.max(1, Math.min(MAXL, +v)); W.level = l; if (mode === 'hero') R.autoFill(W); break; }
       case 'rname': W.name = rndName(W.species); break;
-      case 'idea': W.notes = ((W.notes || '').replace(/\n*Huyu: .*\nAmacı: .*\nKorkusu: .*\nTuhaflığı: .*$/, '').trim() + '\n\n' + ideas()).trim(); break;
+      case 'idea': { const n = ideas(); W.pers = Object.assign({}, W.pers, v ? { [v]: n[v] } : n); break; }
       case 'hook': { const h = D.LORE.bg[W.bg].hooks[+b.dataset.i]; if (!(W.notes || '').includes(h)) W.notes = ((W.notes || '').trim() + '\n' + h).trim(); App.toast('Notlarına eklendi.'); break; }
       case 'fill': fill(v); break;
       case 'rollab': D.ABIL.forEach(([a]) => { const r = [1, 2, 3, 4].map(() => R.rnd(6)).sort((x, y) => x - y); W.base[a] = r[1] + r[2] + r[3]; }); break;
@@ -344,8 +403,10 @@
       draw(); return;
     }
     const k = b.dataset.wzIn;
-    if (k === 'name') { W.name = b.value.trim().slice(0, 30); const s = $('.wiz-sum b', el()); if (s) s.textContent = W.name || 'Yeni karakter'; return; }
-    if (k === 'notes') { W.notes = b.value.slice(0, 5000); return; }
+    if (k === 'name') { W.name = b.value.trim().slice(0, 30); touched = true; draftSoon(); const s = $('.wiz-sum b', el()); if (s) s.textContent = W.name || 'Yeni karakter'; return; }
+    touched = true;
+    if (k === 'notes') { W.notes = b.value.slice(0, 5000); draftSoon(); return; }
+    if (k.startsWith('pers-')) { W.pers = Object.assign({}, W.pers, { [k.slice(5)]: b.value.trim().slice(0, 120) }); draftSoon(); return; }
     if (k.startsWith('base-')) {
       const a = k.slice(5), v = Math.max(3, Math.min(18, parseInt(b.value, 10) || 10));
       if (W._method === 'arr') { const o2 = D.ABIL.map(x => x[0]).find(x => x !== a && W.base[x] === v); if (o2) W.base[o2] = W.base[a]; }
@@ -362,11 +423,13 @@
     }
     draw();
   });
+  const draftSoon = () => { if (isNew && W && mode !== 'pick') App.Session.saveDraft({ W: deep(W), mode, step, hero: hero ? hero.k : '', lib: fromLib, eq: eqEdited }); };
   // Boy sürgüsü: sürüklerken yalnızca resim yenilenir, sürgü elden kaçmaz.
   let hT = 0;
   document.addEventListener('input', e => {
     const b = e.target.closest('[data-wz-in]'); if (!b || !mode || !W) return;
     if (b.dataset.wzIn === 'name') W.name = b.value.slice(0, 30);
+    if (b.dataset.wzIn === 'notes') { W.notes = b.value.slice(0, 5000); touched = true; draftSoon(); }
     if (b.dataset.wzIn === 'h') {
       W.avatar = Object.assign({}, W.avatar, { h: +b.value }); const t = $('.hval', el()); if (t) t.textContent = b.value;
       cancelAnimationFrame(hT); hT = requestAnimationFrame(() => { const i = $('.look-prev img.full,.hp-fig img', el()); if (i && W) i.src = figure(W); });
@@ -386,6 +449,7 @@
     }
     if (W.hp.cur != null) W.hp.cur = Math.min(W.hp.cur, o.maxHp);
     const c = deep(W); delete c._method;
+    if (isNew) App.Session.dropDraft();
     const first = isNew; if (first && c.owner && !R.missing(c).length) c.ready = true;
     close(); App.setChar(c); S.ui.charId = c.id;
     if (!first) { App.showTab('sheet'); App.render(); App.toast('Kaydedildi.'); return; }

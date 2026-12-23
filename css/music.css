@@ -1,0 +1,76 @@
+/* Müzik ve sesler: GM panelindeki bölüm (460px yan panel, 375px telefon) ve alttaki küçük oynatıcı. */
+.ms-vols { display: grid; gap: .1rem; margin: .2rem 0 .7rem; padding: .35rem .7rem; background: #f6edd8; border: 1px solid var(--paper-3); border-radius: var(--r-m); }
+.ms-vol { display: grid; grid-template-columns: 3.6rem 1fr; align-items: center; gap: .6rem; min-height: 40px; font-size: .95rem; }
+.ms-vol input, .ms-a input { width: 100%; min-width: 0; height: 40px; margin: 0; accent-color: var(--wax); touch-action: pan-y; }
+.ms-last { width: 100%; margin-bottom: .6rem; }
+
+.ms-g { border-top: 1px solid var(--paper-3); }
+.ms-g > summary { display: flex; align-items: center; gap: .5rem; min-height: 46px; cursor: pointer; list-style: none; }
+.ms-g > summary::-webkit-details-marker { display: none; }
+.ms-g > summary::before { content: '›'; font-family: var(--serif); font-size: 1.3rem; line-height: 1; color: var(--wax); transition: transform .15s; }
+.ms-g[open] > summary::before { transform: rotate(90deg); }
+.ms-g > summary b { font-family: var(--serif); font-size: 1.08rem; }
+.ms-g > summary small { color: var(--ink-2); font-size: .85rem; }
+.ms-gb { padding: .1rem 0 .9rem; }
+
+.ms-cats { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }
+.ms-cats .chip { min-height: 40px; }
+.ms-cats .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+.ms-mixes, .ms-sfx { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: .4rem; }
+.ms-m, .ms-s, .ms-ab, .ms-t { border: 1.5px solid var(--paper-3); border-radius: var(--r-m); background: #fbf6ea; color: var(--ink); line-height: 1.2; touch-action: manipulation; }
+.ms-m, .ms-s { min-height: 46px; padding: .35rem .5rem; font-weight: 500; }
+.ms-sfx { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.ms-s { min-height: 44px; font-size: .92rem; }
+.ms-m:hover, .ms-s:hover, .ms-ab:hover, .ms-t:hover { border-color: var(--ink-3); }
+.ms-m.on, .ms-s.on, .ms-ab[aria-pressed="true"], .ms-t.on { border-color: var(--wax); background: #f6e4d8; box-shadow: inset 3px 0 0 var(--wax); }
+.ms-s:active { background: var(--paper-2); }
+
+.ms-list, .ms-ownlist, .ms-ambs { display: grid; gap: .35rem; }
+.ms-t { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 50px; padding: .3rem .7rem .3rem .5rem; text-align: left; }
+.ms-i { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--paper-2); color: var(--wax); }
+.ms-t.on .ms-i { background: var(--wax); color: #fbf3e2; }
+.ms-i svg, .msdock svg { width: 20px; height: 20px; fill: currentColor; display: block; }
+.ms-n { min-width: 0; } .ms-n b, .ms-n small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-n small { color: var(--ink-2); font-size: .82rem; }
+.ms-auto { margin: .6rem 0 0; min-height: 40px; }
+.ms-a { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: .7rem; align-items: center; }
+.ms-ab { min-height: 44px; padding: .3rem .7rem; text-align: left; font-weight: 500; }
+.ms-a input { opacity: .5; } .ms-a.on input, .ms-a input:focus-visible, .ms-a input:hover { opacity: 1; }
+.loading.ms-t, .loading.ms-s, .loading.ms-ab { animation: msload 1s ease-in-out infinite alternate; }
+@keyframes msload { from { opacity: 1; } to { opacity: .45; } }
+
+.ms-add { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .6rem; }
+.ms-add label:first-child { flex: 1 1 180px; font-size: .9rem; } .ms-add select { display: block; width: 100%; min-height: 42px; margin-top: .15rem; }
+.ms-add .btn { min-height: 42px; }
+.ms-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.ms-add .btn:focus-within { outline: 3px solid var(--brass-2); outline-offset: 2px; }
+.ms-own { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem; align-items: center; }
+.ms-x { min-width: 46px; min-height: 44px; border: 0; background: none; color: var(--wax); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Kaynaklar listesi (alt bilgide) */
+.ms-cred { font-size: .88rem; } .ms-cred ul { margin: .3rem 0 0; padding-left: 1.1rem; } .ms-cred li { margin: .15rem 0; overflow-wrap: anywhere; }
+
+/* ---------- Alttaki oynatıcı ---------- */
+/* Bilgisayarda haritanın sağ alt köşesinde durur: solda haritadaki araçlar ve token kartı var. */
+.msdock { position: fixed; z-index: 29; right: calc(var(--side) + .8rem); bottom: .8rem; width: min(330px, calc(100vw - var(--side) - 1.6rem)); background: rgba(42, 30, 22, .96); color: var(--paper); border: 1.5px solid #120c08; border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.msd-row { display: flex; align-items: center; gap: .1rem; padding: .2rem .25rem .2rem .6rem; }
+.msd-note { flex: none; color: var(--brass-2); margin-right: .45rem; }
+.msd-t { flex: 1; min-width: 0; line-height: 1.2; } .msd-t b, .msd-t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msd-t b { font-size: .92rem; } .msd-t small { font-size: .78rem; color: var(--paper-3); }
+.msd-row button { flex: none; width: 42px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; display: grid; place-items: center; touch-action: manipulation; }
+.msd-row button:hover { background: rgba(255, 255, 255, .1); } .msd-row button:disabled { opacity: .35; cursor: default; }
+.msd-row [aria-expanded="true"] { background: rgba(255, 255, 255, .16); }
+.msd-vols { padding: .4rem .8rem 0; border-bottom: 1px solid rgba(239, 227, 199, .2); } .msd-vols input { accent-color: var(--brass-2); }
+
+body.has-msdock #toasts { bottom: calc(var(--bot) + 4.6rem); } /* bildirimler oynatıcının üstünde çıksın */
+body.has-msdock:has(.msd-vols:not([hidden])) #toasts { bottom: calc(var(--bot) + 12.4rem); }
+
+@media (max-width: 899px) {
+  .msdock { left: .5rem; right: .5rem; width: auto; max-width: 420px; bottom: calc(var(--bot) + env(safe-area-inset-bottom) + .5rem); }
+  /* Haritada token kartı açıkken oynatıcı çekilir; müzik çalmaya devam eder. */
+  body[data-tab="board"]:has(.tokpanel:not([hidden])) .msdock, body:has(dialog[open]) .msdock { display: none; }
+  /* Sayfanın sonu oynatıcının altında kalmasın */
+  body.has-msdock .tabpane { padding-bottom: 4.2rem; }
+}
+@media (prefers-reduced-motion: reduce) { .loading.ms-t, .loading.ms-s, .loading.ms-ab { animation: none; opacity: .6; } .ms-g > summary::before { transition: none; } }

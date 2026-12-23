@@ -4,7 +4,9 @@
 (function () {
   const BROKERS = [
     { n: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' },
-    { n: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' }
+    // Yedek: shiftr.io'nun herkese açık sunucusu. Kullanıcı adı ve şifre gizli değil, sitesinde herkes için yazar.
+    // (EMQX kullanılmıyor: kayıtlı mesajları artık saklamıyor, sonradan giren masayı boş görüyordu.)
+    { n: 'shiftr.io', url: 'wss://public.cloud.shiftr.io:443', opt: { username: 'public', password: 'public' } }
   ];
   const Net = {
     BROKERS, client: null, base: '', status: 'off', handlers: {}, connectedOnce: false, brokerIdx: 0
@@ -23,24 +25,25 @@
         publish(t, p) { Net.sent.push([t.slice(Net.base.length), p ? JSON.parse(p) : null]); } };
       setStatus('online'); Net.connectedOnce = true; setTimeout(() => handlers.onOnline && handlers.onOnline(true), 0); return;
     }
-    open(b.url, pid, 0);
+    Net.fresh = () => open(b, pid, 0);
+    Net.fresh();
   };
   // Ücretsiz sunucu bazen bağlantıyı kabul edip hiç veri göndermiyor, telefon da uyanınca ölü bir bağlantıyı
   // açık sanabiliyor. O yüzden bağlanınca ve arada bir kendimize işaret mesajı yollarız; geri gelmezse yeni bağlantı açarız.
   let guard = 0, beatT = 0, beatN = null;
   const mark = () => Math.random().toString(36).slice(2, 10);
-  function open(url, pid, fails) {
+  function open(b, pid, fails) {
     const old = Net.client; clearTimeout(guard); clearTimeout(beatT); beatN = null; Net.syncN = null;
     if (old) { Net.client = null; try { old.end(true); } catch (e) { } }
     setStatus('connecting');
-    const c = mqtt.connect(url, {
+    const c = mqtt.connect(b.url, Object.assign({
       clientId: 'dm_' + pid.slice(0, 10) + '_' + Math.random().toString(36).slice(2, 7),
       keepalive: 30, reconnectPeriod: 2000, connectTimeout: 9000, clean: true, resubscribe: false,
       will: { topic: Net.base + 'p/' + pid, payload: JSON.stringify({ on: 0, pid }), qos: 1, retain: true }
-    });
+    }, b.opt));
     Net.client = c;
     const live = () => Net.client === c;
-    const again = () => { if (live()) open(url, pid, fails + 1); };
+    const again = () => { if (live()) open(b, pid, fails + 1); };
     // Veri geldikçe süre uzar (yavaş telefonda büyük harita inerken bağlantı kesilmesin).
     const watch = () => { clearTimeout(guard); guard = setTimeout(again, Math.min(20000, 5000 + fails * 4000)); };
     // İşaret geri geldiyse sunucudaki kayıtlı son haller de gelmiş demektir; eksikleri ancak o zaman yeniden yolla.
@@ -58,7 +61,7 @@
     };
     c.on('connect', () => {
       if (!live()) return;
-      Net.syncN = null; watch();
+      Net.syncN = null; watch(); Net.handlers.onFresh && Net.handlers.onFresh();
       c.subscribe(Net.base + '#', { qos: 1 }, () => {
         if (!live()) return;
         Net.syncN = mark();
@@ -82,10 +85,25 @@
       if (buf && buf.length) {
         try { data = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { return; }
       }
-      Net.handlers.onMsg && Net.handlers.onMsg(path, data);
+      // Tek bir mesajdaki hata dışarı taşarsa mqtt.js sıradaki bütün mesajları bekletir ve telefon sağır kalır.
+      try { Net.handlers.onMsg && Net.handlers.onMsg(path, data); } catch (e) { console.warn('Mesaj işlenemedi:', path, e); }
     });
   }
   setInterval(() => { if (Net.beat && !document.hidden) Net.beat(); }, 40000);
+  // "Tekrar dene": beklemeden yepyeni bir bağlantı aç.
+  Net.retry = () => { if (Net.fresh && Net.status !== 'online') Net.fresh(); };
+  // GM diğer sunucuda mı? Kısa bir bağlantıyla yalnızca "kim masada" bilgisine bakılır.
+  Net.probe = idx => new Promise(res => {
+    const b = BROKERS[idx]; if (!b || !window.mqtt || !Net.fresh) return res(false);
+    let done = false, c = null; const fin = v => { if (done) return; done = true; clearTimeout(t); try { c && c.end(true); } catch (e) { } res(v); };
+    const t = setTimeout(() => fin(false), 8000);
+    try {
+      c = mqtt.connect(b.url, Object.assign({ clientId: 'dmq_' + mark(), keepalive: 30, reconnectPeriod: 0, connectTimeout: 6000, clean: true }, b.opt));
+      c.on('connect', () => c.subscribe(Net.base + 'p/+', { qos: 0 }));
+      c.on('message', (topic, buf) => { try { const p = JSON.parse(new TextDecoder().decode(buf)); if (p && p.role === 'gm' && p.on && Math.abs(Date.now() - p.t) < 150000) fin(true); } catch (e) { } });
+      c.on('error', () => fin(false)); c.on('close', () => fin(false));
+    } catch (e) { fin(false); }
+  });
   function setStatus(s) { Net.status = s; Net.handlers.onStatus && Net.handlers.onStatus(s); }
 
   Net.pub = function (path, obj, retain) {

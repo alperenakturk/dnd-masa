@@ -25,7 +25,7 @@
       armor: 'chainmail', shield: false, acBonus: 0, mageArmor: false,
       weapons: ['greatsword'], items: '', inv: [], gold: 0,
       hp: { cur: null, temp: 0 }, hpBonus: 0, slots: {}, res: {}, toggles: {},
-      death: { s: 0, f: 0 }, cond: [], insp: false, notes: '',
+      death: { s: 0, f: 0 }, cond: [], insp: false, notes: '', pers: {},
       avatar: { kind: 'gen', skin: 2, hair: 1, hairColor: 1, eyes: 0, mouth: 0, beard: 0, bg: 0 },
       v: 1
     };
