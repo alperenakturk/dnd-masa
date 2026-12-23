@@ -18,35 +18,36 @@
 
 <div id="app" hidden>
   <header class="topbar">
-    <div class="brand"><span class="logo-slot" aria-hidden="true"></span><b>Masa</b><span class="roomcode" id="hdr-room"></span></div>
+    <div class="brand"><span class="logo-slot" aria-hidden="true"></span><b id="hdr-title">Masa</b><span class="roomcode" id="hdr-room"></span></div>
     <span id="conn" class="conn connecting">Bağlanıyor…</span>
     <span id="hdr-gm" class="gmstate"></span>
-    <button class="me" id="hdr-me" data-act="whoami" title="Masadan çık / adını değiştir"></button>
+    <button class="me" id="hdr-me" data-act="menu" title="Menü"></button>
   </header>
 
   <main class="stage">
-    <section id="tab-board" class="tabpane board-pane" aria-label="Harita"></section>
+    <div class="table">
+      <section id="tab-board" class="board-pane" aria-label="Harita"></section>
+      <div id="turnbar" hidden></div>
+      <div id="gmtools" hidden></div>
+      <div id="rail" hidden></div>
+      <div id="asks" aria-live="polite"></div>
+      <section id="quick" hidden aria-label="Hızlı panel"></section>
+    </div>
     <aside class="side">
-      <nav class="sidetabs" aria-label="Paneller">
-        <button class="tabbtn" data-act="tab" data-tab="sheet">Karakter</button>
-        <button class="tabbtn" data-act="tab" data-tab="dice">Zar</button>
-        <button class="tabbtn" data-act="tab" data-tab="init">Sıra</button>
-        <button class="tabbtn gm-only" data-act="tab" data-tab="gm" hidden>Masa</button>
-      </nav>
+      <nav class="sidetabs" aria-label="Paneller"></nav>
+      <div class="side-head"><button class="btn small" data-act="tab" data-tab="board">‹ Harita</button><b id="side-title"></b></div>
       <section id="tab-sheet" class="tabpane" aria-label="Karakter kağıdı"></section>
       <section id="tab-dice" class="tabpane" aria-label="Zar"></section>
-      <section id="tab-init" class="tabpane" aria-label="Savaş sırası"></section>
-      <section id="tab-gm" class="tabpane" aria-label="Masa ayarları"></section>
+      <section id="tab-init" class="tabpane" aria-label="Oyun ve savaş sırası"></section>
+      <section id="tab-scene" class="tabpane" aria-label="Sahne"></section>
+      <section id="tab-mon" class="tabpane" aria-label="Canavarlar"></section>
+      <section id="tab-guide" class="tabpane" aria-label="Rehber"></section>
+      <section id="tab-gm" class="tabpane" aria-label="Ayarlar"></section>
     </aside>
   </main>
 
-  <nav class="bottomtabs" aria-label="Bölümler">
-    <button class="tabbtn" data-act="tab" data-tab="board"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15"/></svg>Harita</button>
-    <button class="tabbtn" data-act="tab" data-tab="sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6z M14 2v5h5 M9 12h7 M9 16h7"/></svg>Karakter</button>
-    <button class="tabbtn" data-act="tab" data-tab="dice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 2v20 M3 7l9 5 9-5"/></svg>Zar</button>
-    <button class="tabbtn" data-act="tab" data-tab="init"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16 M4 12h12 M4 19h8"/></svg>Sıra</button>
-    <button class="tabbtn gm-only" data-act="tab" data-tab="gm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2"/></svg>Masa</button>
-  </nav>
+  <div id="strip" hidden></div>
+  <nav class="bottomtabs" aria-label="Bölümler"></nav>
 </div>
 
 <div id="wizard" hidden></div>
@@ -58,7 +59,11 @@
 <script src="vendor/mqtt.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="js/data.js"></script>
+<script src="js/spells2.js"></script>
+<script src="js/items.js"></script>
+<script src="js/guide-data.js"></script>
 <script src="js/icons.js"></script>
+<script src="js/itemicons.js"></script>
 <script src="js/monsters.js"></script>
 <script src="js/rules.js"></script>
 <script src="js/avatar.js"></script>
@@ -70,6 +75,10 @@
 <script src="js/maps.js"></script>
 <script src="js/music.js"></script>
 <script src="js/sheet.js"></script>
+<script src="js/bag.js"></script>
+<script src="js/wizard.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/gm.js"></script>
 <script>document.querySelectorAll('.logo-slot').forEach(e => e.outerHTML = App.logo());</script>
 </body>
 </html>

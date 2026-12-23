@@ -14,7 +14,8 @@
     room: '', broker: 0, me: null,
     meta: { v: 0, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' },
     toks: {}, chars: {}, init: { v: 0, list: [], turn: 0, round: 1 }, log: [], pres: {},
-    imgs: {}, imgParts: {}, seen: {}, dead: {}, base: {}, pend: {}, ui: { tab: 'sheet', charId: null, adv: '', hidden: false }
+    imgs: {}, imgParts: {}, seen: {}, dead: {}, base: {}, pend: {}, scenes: [], asks: [], sent: [],
+    ui: { tab: 'board', charId: null, adv: '', hidden: false, sec: 'attack', quick: '', rail: true, st: '' }
   };
 
   // ---------- IndexedDB (kalıcı kayıt) ----------
@@ -38,15 +39,53 @@
   let saveT = 0;
   App.save = function () {
     clearTimeout(saveT);
-    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead, base: S.base, pend: S.pend }), 400);
+    saveT = setTimeout(() => IDB.set('room:' + S.room, { meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), dead: S.dead, base: S.base, pend: S.pend, scenes: S.scenes }), 400);
   };
 
   const ID_RE = /^[a-z0-9_-]{1,40}$/i, IMG_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
   // ---------- Kimlik ----------
   App.isGM = () => S.me && S.me.role === 'gm';
+  App.phone = () => innerWidth < 900;
   App.canEditChar = c => !!c && (App.isGM() || c.owner === S.me.pid);
-  App.canMoveTok = t => !!t && (App.isGM() || (t.kind === 'pc' && S.chars[t.charId] && S.chars[t.charId].owner === S.me.pid));
+  // Yapıyı değiştirme (sınıf, seviye, seçimler): GM kilitleyebilir. Can, büyü, çanta kilitlenmez.
+  App.canBuild = c => App.isGM() || (!!App.opt('edit') && (!c || c.owner === S.me.pid));
+  App.ownsTok = t => !!t && t.kind === 'pc' && !!S.chars[t.charId] && S.chars[t.charId].owner === S.me.pid;
+  App.myTurn = () => { const e = S.init.started && S.init.list[S.init.turn]; return !!(e && e.charId && S.chars[e.charId] && S.chars[e.charId].owner === S.me.pid); };
+  App.canMoveTok = t => {
+    if (!t) return false; if (App.isGM()) return true;
+    if (!App.ownsTok(t) || !App.opt('move')) return false;
+    const cur = App.opt('turnMove') && S.init.started && S.init.list[S.init.turn];
+    return !cur || cur.charId === t.charId;
+  };
   App.myChars = () => Object.values(S.chars).filter(c => c.owner === S.me.pid);
+  // GM ayarları: masadaki herkes için ortak, haritayla birlikte gider.
+  App.OPTS = { lvl: 1, wound: 1, monName: 1, monInit: 1, partyHp: 1, seeRolls: 1, move: 1, turnMove: 0, ping: 1, edit: 1, items: 1, autoPlace: 1 };
+  App.opt = k => { const s = S.meta.set; return s && s[k] !== undefined ? s[k] : App.OPTS[k]; };
+  App.setOpt = (k, v) => { const m = deep(S.meta); m.set = Object.assign({}, m.set, { [k]: v }); App.setMeta(m); };
+
+  // ---------- GM şifresi ----------
+  // Amaç yanlışlıkla GM olarak girilmesini önlemek. Şifrenin kendisi hiçbir yere yazılmaz; tuzlanmış özeti masayla saklanır.
+  App.pwOK = !!(window.crypto && crypto.subtle && window.TextEncoder);
+  const hex = b => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+  const unhex = h => new Uint8Array((String(h).match(/[0-9a-f]{2}/gi) || []).map(x => parseInt(x, 16)));
+  async function pwHash(pw, salt, it) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(salt), iterations: it }, key, 256));
+  }
+  App.makeGk = async pw => { const s = hex(crypto.getRandomValues(new Uint8Array(16))), i = 200000; return { s, i, h: await pwHash(pw, s, i) }; };
+  App.checkGk = async (pw, gk) => !!gk && typeof gk.h === 'string' && await pwHash(pw, gk.s, Math.max(1000, Math.min(600000, +gk.i || 200000))) === gk.h;
+  App.askGmPassword = async function (title, text, ok) {
+    const v = await App.dialog(`<form method="dialog" class="dlg"><h3>${esc(title)}</h3><p>${esc(text)}</p><label class="field">GM şifresi<input name="v" type="password" autocomplete="off" minlength="4" maxlength="60"></label><div class="btnrow end"><button value="no" class="btn" formnovalidate>Vazgeç</button><button value="yes" class="btn primary">${esc(ok || 'Tamam')}</button></div></form>`);
+    return v === 'yes' ? $('#dialog input').value : null;
+  };
+  App.setGmPassword = async function () {
+    if (!App.isGM()) return;
+    if (!App.pwOK) return App.toast('Bu tarayıcı şifreyi güvenli saklayamıyor. Siteyi https ile aç.', 'err');
+    const pw = await App.askGmPassword(S.meta.gk ? 'GM şifresini değiştir' : 'GM şifresi koy', 'Başka bir cihazdan GM olarak girerken bu şifre sorulur. En az 4 harf ya da rakam. Başka yerde kullandığın bir şifreyi yazma.', 'Kaydet');
+    if (pw === null) return;
+    if (pw.length < 4) return App.toast('Şifre en az 4 karakter olmalı.', 'err');
+    const gk = await App.makeGk(pw), m = deep(S.meta); m.gk = gk; App.setMeta(m); App.toast('GM şifresi kaydedildi.');
+  };
 
   // ---------- Yazma (yerel + yayın) ----------
   App.setChar = function (c, quiet) {
@@ -119,8 +158,10 @@
   App.deleteImg = function (id) {
     const d = S.imgs[id]; const n = d ? Math.ceil(d.length / CHUNK) : (S.imgParts[id] && S.imgParts[id].n) || 0;
     Net.del('i/' + id + '/m'); for (let k = 0; k < n; k++) Net.del('i/' + id + '/' + k);
+    if (App.sceneImgs().has(id)) return;
     delete S.imgs[id]; IDB.del('img:' + id);
   };
+  App.sceneImgs = () => new Set((S.scenes || []).map(x => x.map && x.map.img).filter(Boolean));
   App.addImg = function (dataUrl) {
     const id = uid('i'); S.imgs[id] = dataUrl; IDB.set('img:' + id, dataUrl); App.publishImg(id); return id;
   };
@@ -192,12 +233,15 @@
         }
         if (seg[1] === 'need' && App.isGM() && data.img && S.imgs[data.img] && !(Date.now() - (needSent[data.img] || 0) < 20000)) { needSent[data.img] = Date.now(); App.publishImg(data.img); }
         if (seg[1] === 'ping') App.Board && App.Board.ping(data);
+        if (seg[1] === 'ask' && App.receiveAsk) App.receiveAsk(data);
+        if (seg[1] === 'next' && App.isGM() && S.init.started) { const cur = S.init.list[S.init.turn]; if (cur && cur.id === data.id) App.nextTurn(1); }
         break;
     }
   }
   // Ağdan gelen atışı temizle (sayılar sayı, sınıf adları yalnızca harf).
   function cleanRoll(r) {
     const word = x => (typeof x === 'string' && /^[a-z]{1,20}$/.test(x)) ? x : undefined;
+    r.ask = typeof r.ask === 'string' && ID_RE.test(r.ask) ? r.ask : undefined; r.cid = typeof r.cid === 'string' && ID_RE.test(r.cid) ? r.cid : undefined;
     r.fx = word(r.fx); r.lines = Array.isArray(r.lines) ? r.lines.filter(l => l && typeof l === 'object') : [];
     r.lines.forEach(l => { l.total = typeof l.total === 'string' && /^[✦–-]$/.test(l.total) ? l.total : Math.round(+l.total) || 0; l.dt = word(l.dt); });
     return r;
@@ -247,7 +291,7 @@
     if (!S.me) return;
     const gm = App.isGM();
     const parts = gm ? [['m', S.meta], ['init', S.init]] : [];
-    Object.values(S.toks).forEach(t => { if (gm || (t.kind === 'pc' && App.canMoveTok(t))) parts.push(['t/' + t.id, t]); });
+    Object.values(S.toks).forEach(t => { if (gm || App.ownsTok(t)) parts.push(['t/' + t.id, t]); });
     Object.values(S.chars).forEach(c => { if (gm || c.owner === S.me.pid) parts.push(['c/' + c.id, c]); });
     parts.forEach(([p, o]) => { if (o && (o.v || 0) > 0 && !(S.seen[p] >= (o.v || 0))) Net.pub(p, o); });
     Object.entries(S.dead).forEach(([p, v]) => { if (!(S.seen[p] >= v)) Net.pub(p, { del: 1, v }); });
@@ -270,7 +314,7 @@
   App.consumeAdv = function () { if (S.ui.adv) { S.ui.adv = ''; renderAdv(); } };
   App.roll = function (r) {
     r.id = uid('r'); r.ts = Date.now(); r.by = S.me.pid; r.byName = S.me.name;
-    if (App.isGM() && S.ui.hidden) r.hidden = 1;
+    if (App.isGM()) { r.gm = 1; if (S.ui.hidden) r.hidden = 1; }
     Net.event('e/roll', r);
     App.receiveRoll(r);
   };
@@ -279,8 +323,9 @@
     if (S.log.some(x => x.id === r.id)) return;
     S.log.push(r); if (S.log.length > 80) S.log.shift();
     App.save(); pubLog();
-    if (r.hidden && !App.isGM()) { renderLog(); return; }
+    if (!canSee(r)) { renderLog(); return; }
     renderLog();
+    if (r.ask && App.isGM() && App.askResult) App.askResult(r);
     showRollCard(r);
     if (Date.now() - r.ts < 15000 && window.FX) {
       let kind = r.fx || 'slash';
@@ -290,14 +335,15 @@
     }
   };
 
-  const qCards = [];
+  // GM gizli attıysa ya da "oyuncular birbirinin zarını görmesin" dediyse gösterme.
+  const canSee = r => App.isGM() || (!r.hidden && (r.by === S.me.pid || r.gm || !!App.opt('seeRolls')));
   function showRollCard(r) {
     const box = $('#rollcards');
     const el = document.createElement('div');
     el.className = 'rollcard' + (r.lines.some(l => l.crit) ? ' crit' : '') + (r.lines.some(l => l.fumble) ? ' fumble' : '') + (r.hidden ? ' hidden' : '');
     el.innerHTML = App.rollHTML(r, true);
-    box.prepend(el); qCards.push(el);
-    while (box.children.length > 3) box.lastChild.remove();
+    box.prepend(el);
+    while (box.children.length > (App.phone() ? 2 : 3)) box.lastChild.remove();
     el.addEventListener('click', () => el.remove());
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 5200);
   }
@@ -331,25 +377,26 @@
   };
 
   // ---------- Serbest zar paneli ----------
-  const tray = { n: 1, mod: 0, die: 20 };
+  // Zara dokununca hemen atılır; "kaç zar" ve "ekle" önceden ayarlanır.
+  const tray = { n: 1, mod: 0 };
+  App.diceHTML = function () {
+    const dice = [20, 4, 6, 8, 10, 12, 100];
+    return `<p class="muted small">Zara dokun, hemen atılır. Sonucu herkes görür.</p>
+      <div class="dice-grid">${dice.map(d => `<button class="die-btn d${d}" data-act="die" data-d="${d}" aria-label="${tray.n}d${d} at">${dieSVG(d)}<span>${tray.n > 1 ? tray.n : ''}d${d}</span></button>`).join('')}</div>
+      <div class="adv-row" data-advbox></div>
+      <div class="tray-row">
+        <div class="stepper"><span class="lbl">Kaç zar</span><button data-act="trayn" data-x="-1" aria-label="azalt">−</button><b>${tray.n}</b><button data-act="trayn" data-x="1" aria-label="artır">+</button></div>
+        <div class="stepper"><span class="lbl">Sonuca ekle</span><button data-act="traym" data-x="-1" aria-label="azalt">−</button><b>${R.sign(tray.mod)}</b><button data-act="traym" data-x="1" aria-label="artır">+</button></div>
+      </div>
+      ${App.isGM() ? `<label class="check"><input type="checkbox" data-act="hidden" ${S.ui.hidden ? 'checked' : ''}> Gizli at (oyuncular görmez)</label>` : ''}
+      <h3 class="sec">Atış geçmişi</h3><div class="loglist"></div>`;
+  };
   function renderDice() {
-    const el = $('#tab-dice'); if (!el) return;
-    const dice = [4, 6, 8, 10, 12, 20, 100];
-    el.innerHTML = `
-      <div class="pane-pad">
-        <div class="dice-grid">${dice.map(d => `<button class="die-btn ${tray.die === d ? 'on' : ''}" data-act="die" data-d="${d}" aria-label="d${d}">${dieSVG(d)}<span>d${d}</span></button>`).join('')}</div>
-        <div class="tray-row">
-          <div class="stepper"><span class="lbl">Kaç zar</span><button data-act="trayn" data-x="-1" aria-label="azalt">−</button><b>${tray.n}</b><button data-act="trayn" data-x="1" aria-label="artır">+</button></div>
-          <div class="stepper"><span class="lbl">Ekle</span><button data-act="traym" data-x="-1" aria-label="azalt">−</button><b>${R.sign(tray.mod)}</b><button data-act="traym" data-x="1" aria-label="artır">+</button></div>
-        </div>
-        <div class="adv-row" data-advbox></div>
-        ${App.isGM() ? `<label class="check"><input type="checkbox" data-act="hidden" ${S.ui.hidden ? 'checked' : ''}> Gizli at (oyuncular görmez)</label>` : ''}
-        <button class="btn primary big" data-act="trayroll">${tray.n}d${tray.die}${tray.mod ? ' ' + R.sign(tray.mod) : ''} at</button>
-        <h3 class="sec">Atış geçmişi</h3>
-        <div id="loglist" class="loglist"></div>
-      </div>`;
+    const el = $('#tab-dice'); if (el) el.innerHTML = `<div class="pane-pad">${App.diceHTML()}</div>`;
+    if (S.ui.quick === 'dice') { const q = $('#quick .q-body'); if (q) q.innerHTML = App.diceHTML(); }
     renderAdv(); renderLog();
   }
+  App.renderDice = renderDice;
   function dieSVG(d) {
     const shapes = {
       4: '<polygon points="20,4 37,34 3,34"/>', 6: '<rect x="6" y="6" width="28" height="28" rx="3"/>',
@@ -369,25 +416,23 @@
   }
   App.renderAdv = renderAdv;
   function renderLog() {
-    const el = $('#loglist'); if (!el) return;
-    const list = S.log.filter(r => !r.hidden || App.isGM()).slice(-40).reverse();
-    el.innerHTML = list.length ? list.map(r => `<div class="logitem ${r.hidden ? 'hidden' : ''}">${App.rollHTML(r)}</div>`).join('') : '<p class="empty">Henüz zar atılmadı. Yukarıdan bir zar seç ve at.</p>';
+    const list = S.log.filter(canSee).slice(-40).reverse();
+    const html = list.length ? list.map(r => `<div class="logitem ${r.hidden ? 'hidden' : ''}">${App.rollHTML(r)}</div>`).join('') : '<p class="empty">Henüz zar atılmadı.</p>';
+    $$('.loglist').forEach(el => { el.innerHTML = html; });
   }
-  function trayRoll() {
-    const d = tray.die, n = tray.n;
-    let line;
-    if (d === 20 && n === 1) {
-      line = App.d20Line('d20', tray.mod);
-    } else {
-      line = App.dmgLine(n + 'd' + d, n + 'd' + d + (tray.mod ? (tray.mod > 0 ? '+' : '') + tray.mod : ''), {});
-    }
+  App.renderLog = renderLog;
+  function trayRoll(d) {
+    const n = tray.n, txt = n + 'd' + d + (tray.mod ? ' ' + R.sign(tray.mod) : '');
+    const line = d === 20 && n === 1 ? App.d20Line('d20', tray.mod) : App.dmgLine(txt, n + 'd' + d + (tray.mod ? (tray.mod > 0 ? '+' : '') + tray.mod : ''), {});
     line.k = 'Toplam';
-    App.roll({ who: S.me.name, label: n + 'd' + d + (tray.mod ? ' ' + R.sign(tray.mod) : ''), lines: [line], fx: d === 20 ? 'force' : 'slash' });
+    const c = !App.isGM() && App.myChars()[0];
+    App.roll({ who: c ? c.name : S.me.name, label: txt, lines: [line], fx: d === 20 ? 'force' : 'slash' });
   }
 
   // ---------- Sıra (inisiyatif) ----------
   function sortInit(l) { return l.sort((a, b) => b.n - a.n || (b.dex || 0) - (a.dex || 0) || a.name.localeCompare(b.name)); }
   App.addInit = function (entry, direct) {
+    if (App.isGM() && entry.charId) { const q = S.sent.find(x => x.k === 'init' && x.to.includes(entry.charId)); if (q) q.res[entry.charId] = Math.round(+entry.n); } // istenen inisiyatif geldi
     // Oyuncular aynı anda atınca birbirinin kaydını ezmesin: sırayı yalnızca GM yazar.
     const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
     if (!direct && !App.isGM() && gmOn && Net.status === 'online') {
@@ -412,31 +457,67 @@
     App.roll({ who: c.name, label: 'İnisiyatif', lines: [line], fx: 'force' });
     App.addInit({ name: c.name, n: line.total, charId: c.id, dex: o.mod.dex });
   };
+  // Oyuncunun görmemesi gereken sıra kayıtları (gizli token ya da "canavarlar sırada görünmesin")
+  App.initVisible = e => { if (App.isGM()) return true; const t = e.tokId && S.toks[e.tokId]; if (e.tokId && !App.opt('monInit')) return false; return !(t && (t.hid || (App.Board && App.Board.fogged && App.Board.fogged(t)))); };
+  App.initName = e => (e.tokId && !App.isGM() && !App.opt('monName') ? 'Bilinmeyen yaratık' : e.name);
+  App.nextTurn = function (dir) {
+    const I = deep(S.init); if (!I.list.length) return;
+    if (!I.started) { I.started = true; I.turn = 0; I.round = 1; App.setInit(I); return; }
+    I.turn += dir;
+    if (I.turn >= I.list.length) { I.turn = 0; I.round++; }
+    if (I.turn < 0) { I.turn = I.list.length - 1; I.round = Math.max(1, I.round - 1); }
+    App.setInit(I);
+  };
+  App.initHTML = function () {
+    const I = S.init, gm = App.isGM(), cur = I.started && I.list[I.turn];
+    const rows = I.list.map((e, i) => ({ e, i })).filter(x => App.initVisible(x.e));
+    return `<div class="init-head"><h2>Savaş sırası</h2>${I.list.length && I.started ? `<span class="round">${I.round}. tur</span>` : ''}</div>
+      ${rows.length ? `<ol class="initlist">${rows.map(({ e, i }) => {
+        const c = e.charId && S.chars[e.charId], t = e.tokId && S.toks[e.tokId];
+        let hp = '';
+        if (c && (gm || c.owner === S.me.pid || App.opt('partyHp'))) { const o = R.compute(c); hp = hpBar(c.hp.cur == null ? o.maxHp : c.hp.cur, o.maxHp); }
+        else if (t && (gm || !t.hideHp)) hp = hpBar(t.hp, t.maxHp);
+        else if (t && App.opt('wound')) hp = `<span class="wound">${App.woundText(t.hp, t.maxHp)}</span>`;
+        return `<li class="${I.started && i === I.turn ? 'now' : ''} ${t && t.hid ? 'hid' : ''}"><span class="ini-n">${e.n}</span><span class="ini-name">${esc(App.initName(e))}</span>${hp || '<span></span>'}
+          ${gm ? `<span class="ini-ctl"><button class="icon" data-act="initset" data-id="${e.id}" title="Değeri değiştir" aria-label="Değeri değiştir">✎</button><button class="icon" data-act="initdel" data-id="${e.id}" title="Sıradan çıkar" aria-label="Sıradan çıkar">✕</button></span>` : ''}</li>`;
+      }).join('')}</ol>` : `<p class="empty">${gm ? 'Savaş yok. Başlatmak için herkesten inisiyatif iste.' : 'Şu an savaş yok. Savaş başlayınca GM senden inisiyatif zarı ister.'}</p>`}
+      ${cur && !App.initVisible(cur) ? '<p class="turn-now">Şimdi sırada: <b>GM</b></p>' : ''}`;
+  };
+  App.woundText = (hp, max) => { const r = max ? hp / max : 1; return hp <= 0 ? 'Düştü' : r >= 1 ? 'Sapasağlam' : r > .5 ? 'Yaralı' : r > .2 ? 'Ağır yaralı' : 'Zor ayakta'; };
+  App.partyHTML = function () {
+    const party = Object.values(S.chars).filter(c => !c.npc);
+    return party.length ? party.map(c => {
+      const o = R.compute(c), hp = c.hp.cur == null ? o.maxHp : c.hp.cur, see = App.isGM() || c.owner === S.me.pid || App.opt('partyHp');
+      return `<div class="pm"><img src="${App.avatarURL(c)}" alt=""><div><b>${esc(c.name || 'İsimsiz')}</b><small>${esc(o.sp.n)} ${esc(o.cl.n)} ${o.lvl}${App.isOn(S.pres[c.owner]) ? '' : ' · çevrimdışı'}</small>${see ? hpBar(hp, o.maxHp) : ''}</div><span class="pm-ac" title="Zırh Sınıfı">AC ${o.ac}</span></div>`;
+    }).join('') : '<p class="empty">Henüz karakter yok.</p>';
+  };
   function renderInit() {
     const el = $('#tab-init'); if (!el) return;
-    const I = S.init, gm = App.isGM();
-    const cur = I.list[I.turn];
-    const party = Object.values(S.chars).filter(c => !c.npc);
-    el.innerHTML = `<div class="pane-pad">
-      <div class="init-head"><h2>Savaş sırası</h2>${I.list.length ? `<span class="round">${I.round}. tur</span>` : ''}</div>
-      ${I.list.length ? `<ol class="initlist">${I.list.map((e, i) => {
-        const c = e.charId && S.chars[e.charId]; const t = e.tokId && S.toks[e.tokId];
-        let hp = '';
-        if (c) { const o = R.compute(c); const cur = c.hp.cur == null ? o.maxHp : c.hp.cur; hp = hpBar(cur, o.maxHp); }
-        else if (t && (gm || !t.hideHp)) hp = hpBar(t.hp, t.maxHp);
-        return `<li class="${i === I.turn ? 'now' : ''}"><span class="ini-n">${e.n}</span><span class="ini-name">${esc(e.name)}</span>${hp}
-          ${gm ? `<span class="ini-ctl"><button class="icon" data-act="initset" data-id="${e.id}" title="Değeri değiştir" aria-label="Değeri değiştir">✎</button><button class="icon" data-act="initdel" data-id="${e.id}" title="Sıradan çıkar" aria-label="Sıradan çıkar">✕</button></span>` : ''}</li>`;
-      }).join('')}</ol>` : '<p class="empty">Sıra boş. Savaş başlayınca herkes "İnisiyatif at" der; GM haritadakiler için tek tuşla atabilir.</p>'}
-      ${cur ? `<p class="turn-now">Şimdi sırada: <b>${esc(cur.name)}</b></p>` : ''}
-      <div class="btnrow">
-        ${App.myChars().length ? App.myChars().map(c => `<button class="btn" data-act="myinit" data-id="${c.id}">${esc(c.name)} için inisiyatif at</button>`).join('') : ''}
-        ${gm ? `<button class="btn primary" data-act="initnext">Sıradaki</button><button class="btn" data-act="initprev">Geri</button>
-        <button class="btn" data-act="initall">Haritadakiler için at</button><button class="btn danger-q" data-act="initclear">Sırayı temizle</button>` : ''}
-      </div>
-      <h3 class="sec">Grup</h3>
-      <div class="party">${party.length ? party.map(c => { const o = R.compute(c); const cur = c.hp.cur == null ? o.maxHp : c.hp.cur; return `<div class="pm"><img src="${App.avatarURL(c)}" alt=""><div><b>${esc(c.name || 'İsimsiz')}</b><small>${esc(o.sp.n)} ${esc(o.cl.n)} ${o.lvl}${S.pres[c.owner] && S.pres[c.owner].on ? '' : ' · çevrimdışı'}</small>${hpBar(cur, o.maxHp)}</div><span class="pm-ac" title="Zırh Sınıfı">AC ${o.ac}</span></div>`; }).join('') : '<p class="empty">Henüz karakter yok.</p>'}</div>
-    </div>`;
+    if (App.isGM()) { if (App.GM) App.GM.renderPlay(el); return; }
+    const mine = App.myChars().filter(c => !S.init.list.some(e => e.charId === c.id));
+    setHTML(el, `<div class="pane-pad">${App.initHTML()}
+      <div class="btnrow">${mine.map(c => `<button class="btn" data-act="myinit" data-id="${c.id}">${esc(c.name)} için inisiyatif at</button>`).join('')}${App.myTurn() ? '<button class="btn primary" data-act="endturn">Sıramı bitir</button>' : ''}</div>
+      <h3 class="sec">Grup</h3><div class="party">${App.partyHTML()}</div></div>`);
   }
+  // Yalnızca değişen içerik yazılır; böylece ekran titremez, açık kutular kapanmaz.
+  const lastHTML = new WeakMap();
+  function setHTML(node, html) { if (node && lastHTML.get(node) !== html) { node.innerHTML = html; lastHTML.set(node, html); return true; } return false; }
+  App.setHTML = setHTML;
+  // Bölümlü panel: list = [{ id, html, card, once }]. Yazı yazılan bölüme dokunulmaz.
+  App.sections = function (el, list) {
+    const key = S.room + '|' + list.map(x => x.id).join(',');
+    if (el.dataset.key !== key) {
+      el.dataset.key = key;
+      el.innerHTML = `<div class="pane-pad">${list.map(x => `<section class="${x.card === false ? '' : 'card'}" data-sec="${x.id}"></section>`).join('')}</div>`;
+    }
+    list.forEach(x => {
+      const n = $('[data-sec="' + x.id + '"]', el); if (!n) return;
+      if (App.mounts[x.id]) { if (!n.dataset.mounted) { n.dataset.mounted = 1; App.mounts[x.id](n); } return; }
+      if (x.once && n.dataset.mounted) return;
+      if (n.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]):not([type=radio]),textarea,select')) return;
+      n.dataset.mounted = 1; if (setHTML(n, x.html) && x.after) x.after(n);
+    });
+  };
   function hpBar(cur, max) {
     max = Math.max(1, +max || 1); cur = Math.max(0, +cur || 0);
     const p = Math.round(100 * Math.min(1, cur / max));
@@ -446,84 +527,13 @@
 
   App.avatarURL = function (c) {
     if (c && c.avatar && c.avatar.kind === 'img' && c.avatar.img) { const u = App.img(c.avatar.img); if (u) return u; }
-    return Avatar.url(c && c.avatar, c && c.species);
+    return Avatar.url(c && c.avatar, c && c.species, App.eqOf(c));
   };
+  App.eqOf = c => (c ? { armor: c.armor, shield: c.shield, weapons: c.weapons, cls: c.cls } : {});
+  App.fullURL = c => Avatar.fullUrl(c && c.avatar, c && c.species, App.eqOf(c));
+  // Oyun ikonu (game-icons) satır içi; renk yazı renginden gelir.
+  App.ic = (k, cls) => { const d = window.ICONS && Object.prototype.hasOwnProperty.call(ICONS, k) ? ICONS[k] : ''; return `<svg class="gi ${cls || ''}" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`; };
 
-  // ---------- GM masası ----------
-  function renderGM() {
-    const el = $('#tab-gm'); if (!el) return;
-    if (!App.isGM()) { el.innerHTML = ''; delete el.dataset.gmFor; return; }
-    const m = S.meta, g = m.grid || {};
-    const link = App.link();
-    const players = Object.entries(S.pres).filter(([, p]) => p.name);
-    const html = `<div class="pane-pad">
-      <h2>Masa ayarları</h2>
-      <section class="card" data-sec="invite">
-        <h3>Oyuncuları davet et</h3>
-        <p class="muted">Bu linki oyunculara gönder ya da telefonlarıyla karekodu okutsunlar.</p>
-        <div class="linkbox"><input readonly value="${esc(link)}" aria-label="Masa linki"><button class="btn" data-act="copylink">Kopyala</button></div>
-        <div id="qr" class="qr"></div>
-      </section>
-      <section class="card" data-sec="map">
-        <h3>Harita</h3>
-        ${m.map && m.map.img ? `<p class="muted">Harita yüklü (${+m.map.w || 0}×${+m.map.h || 0} piksel).</p>` : '<p class="muted">Harita yok; tokenlar düz bir masa üstünde durur.</p>'}
-        <div class="btnrow"><label class="btn primary file">Harita yükle<input type="file" accept="image/*" data-act="mapfile" hidden></label>
-        ${m.map && m.map.img ? '<button class="btn danger-q" data-act="mapdel">Haritayı kaldır</button>' : ''}</div>
-        <label class="check"><input type="checkbox" data-act="gridon" ${g.on ? 'checked' : ''}> Kareleri göster</label>
-        <label class="range">Kare boyu <input type="range" min="20" max="200" value="${g.size || 70}" data-act="gridsize"><b>${g.size || 70}px</b></label>
-        <label class="range">Kaydır (yatay) <input type="range" min="0" max="${g.size || 70}" value="${g.ox || 0}" data-act="gridox"><b>${g.ox || 0}</b></label>
-        <label class="range">Kaydır (dikey) <input type="range" min="0" max="${g.size || 70}" value="${g.oy || 0}" data-act="gridoy"><b>${g.oy || 0}</b></label>
-        <p class="muted small">İpucu: Haritadaki kareler çizgilerle örtüşsün diye kare boyunu ve kaydırmayı ayarla.</p>
-      </section>
-      <section class="card" data-sec="music"></section>
-      <section class="card" data-sec="maps"></section>
-      <section class="card" data-sec="bestiary"></section>
-      <section class="card" data-sec="npc">
-        <details class="npc-own"><summary><b>Kendi canavarını yaz</b> <span class="muted small">(listede olmayan bir NPC için)</span></summary>
-        <div class="form2">
-          <label>Ad<input data-f="npcname" value="Goblin" maxlength="30"></label>
-          <label>HP<input data-f="npchp" type="number" value="7" min="1" max="999"></label>
-          <label>AC<input data-f="npcac" type="number" value="15" min="1" max="40"></label>
-          <label>İnisiyatif<input data-f="npcinit" type="number" value="2" min="-5" max="15"></label>
-          <label>Saldırı bonusu<input data-f="npcatk" type="number" value="4" min="-5" max="20"></label>
-          <label>Hasar<input data-f="npcdmg" value="1d6+2" maxlength="20"></label>
-          <label>Boyut<select data-f="npcsize"><option value="1">Orta/Küçük (1 kare)</option><option value="2">Büyük (2×2)</option><option value="3">Dev (3×3)</option></select></label>
-          <label>Kaç tane<input data-f="npccount" type="number" value="1" min="1" max="12"></label>
-        </div>
-        <label class="check"><input type="checkbox" data-f="npchide" checked> HP'yi oyunculardan gizle</label>
-        <div class="btnrow"><button class="btn primary" data-act="npcadd">Haritaya ekle</button><label class="btn file">Resimle ekle<input type="file" accept="image/*" data-act="npcimg" hidden></label></div></details>
-      </section>
-      <section class="card" data-sec="players">
-        <h3>Masadakiler</h3>
-        ${players.length ? `<ul class="plist">${players.map(([pid, p]) => `<li><i class="dot ${App.isOn(p) ? 'on' : ''}"></i>${esc(p.name)} <small>${p.role === 'gm' ? 'GM' : 'oyuncu'}${App.isOn(p) ? '' : ' · çevrimdışı'}</small></li>`).join('')}</ul>` : '<p class="muted">Henüz kimse bağlanmadı.</p>'}
-      </section>
-      <section class="card" data-sec="save">
-        <h3>Kaydet ve geri yükle</h3>
-        <p class="muted">Her şey bu tarayıcıda otomatik kaydedilir. Oturum sonunda yedek dosyasını indir; başka gün aynı yerden devam etmek için geri yükle.</p>
-        <div class="btnrow"><button class="btn primary" data-act="export">Yedeği indir (JSON)</button>
-        <label class="btn file">Yedeği geri yükle<input type="file" accept=".json,application/json" data-act="import" hidden></label></div>
-        <button class="btn danger" data-act="reset">Masayı sıfırla…</button>
-      </section>
-      <p class="muted small" data-sec="broker">Bağlantı: ${esc(Net.BROKERS[S.broker].n)} (ücretsiz, herkese açık sunucu). Çalışmazsa: <button class="linkbtn" data-act="switchbroker">diğer sunucuya geç</button> (yeni link oluşur).</p>
-      ${App.footer()}
-    </div>`;
-    // Sadece değişen bölümü yeniden çiz: yazılan NPC bilgisi ya da açık dosya seçici kaybolmasın.
-    const tmp = document.createElement('div'); tmp.innerHTML = html;
-    const fresh = $$('[data-sec]', tmp);
-    const old = $$('[data-sec]', el);
-    if (old.length !== fresh.length || el.dataset.gmFor !== S.room) {
-      el.innerHTML = html; el.dataset.gmFor = S.room;
-      $$('[data-sec]', el).forEach((o, i) => { o.dataset.html = fresh[i].innerHTML; if (App.mounts[o.dataset.sec]) App.mounts[o.dataset.sec](o); });
-      App.drawQR($('#qr'), link); return;
-    }
-    fresh.forEach((n, i) => {
-      const o = old[i];
-      if (o.dataset.sec === 'npc' || o.dataset.sec === 'save' || App.mounts[o.dataset.sec]) return;
-      if (o.dataset.html === n.innerHTML) return;
-      o.innerHTML = n.innerHTML; o.dataset.html = n.innerHTML;
-      if (o.dataset.sec === 'invite') App.drawQR($('#qr'), link);
-    });
-  }
   App.drawQR = function (el, text) {
     if (!el || !window.qrcode) return;
     try { const q = qrcode(0, 'M'); q.addData(text); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch (e) { el.textContent = ''; }
@@ -533,9 +543,12 @@
     return base + '#' + S.room + (S.broker ? '~' + S.broker : '');
   };
 
-  function exportJSON() {
-    const imgs = {}; App.refImgs().forEach(id => { if (S.imgs[id]) imgs[id] = S.imgs[id]; });
-    const data = { app: 'dnd-masa', version: 1, exportedAt: new Date().toISOString(), room: S.room, meta: S.meta, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), imgs };
+  App.exportJSON = exportJSON;
+  async function exportJSON() {
+    const imgs = {};
+    for (const id of new Set([...App.refImgs(), ...App.sceneImgs()])) { const u = S.imgs[id] || await IDB.get('img:' + id); if (u) imgs[id] = u; }
+    const meta = deep(S.meta); delete meta.gk; // şifre özeti yedeğe yazılmaz
+    const data = { app: 'dnd-masa', version: 2, exportedAt: new Date().toISOString(), room: S.room, meta, scenes: S.scenes, toks: S.toks, chars: S.chars, init: S.init, log: S.log.slice(-60), imgs };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     const d = new Date(); a.download = `masa-${S.room}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
@@ -552,24 +565,29 @@
     Object.keys(S.chars).forEach(id => { if (!data.chars[id]) kill('c/' + id, S.chars[id]); });
     // Yeni sürüm numarası, masadaki her şeyden büyük olsun ki herkes yedeği kabul etsin.
     const bump = (o, path, cur) => { o.v = Math.max(o.v || 0, (cur && cur.v) || 0, S.dead[path] || 0, 1) + 1000; delete S.dead[path]; delete S.pend[path]; delete S.base[path]; if (S.me) o.by = S.me.pid; return o; };
-    Object.entries(data.imgs || {}).forEach(([id, u]) => { if (okId(id) && IMG_RE.test(u)) { S.imgs[id] = u; IDB.set('img:' + id, u); App.publishImg(id); } });
+    const used = new Set([data.meta && data.meta.map && data.meta.map.img, ...Object.values(data.toks || {}).map(t => t && t.img), ...Object.values(data.chars || {}).map(c => c && c.avatar && c.avatar.img)]);
+    Object.entries(data.imgs || {}).forEach(([id, u]) => { if (okId(id) && IMG_RE.test(u)) { S.imgs[id] = u; IDB.set('img:' + id, u); if (used.has(id)) App.publishImg(id); } });
     const oldT = S.toks, oldC = S.chars;
     S.toks = {}; Object.values(data.toks || {}).forEach(t => { if (t && okId(t.id)) { S.toks[t.id] = bump(t, 't/' + t.id, oldT[t.id]); Net.pub('t/' + t.id, t); } });
     S.chars = {}; Object.values(data.chars || {}).forEach(c => { if (c && okId(c.id)) { S.chars[c.id] = bump(fixChar(c), 'c/' + c.id, oldC[c.id]); Net.pub('c/' + c.id, c); } });
-    S.meta = bump(Object.assign({ grid: { on: true, size: 70, ox: 0, oy: 0 } }, data.meta || {}), 'm', S.meta); Net.pub('m', S.meta);
+    const gk = S.meta.gk;
+    S.meta = bump(Object.assign({ grid: { on: true, size: 70, ox: 0, oy: 0 } }, data.meta || {}), 'm', S.meta); if (gk) S.meta.gk = gk; else delete S.meta.gk;
+    if (Array.isArray(data.scenes)) S.scenes = data.scenes.filter(x => x && okId(x.id) && Array.isArray(x.toks));
+    Net.pub('m', S.meta);
     S.init = bump(Object.assign({ list: [], turn: 0, round: 1 }, data.init || {}), 'init', S.init); if (!Array.isArray(S.init.list)) S.init.list = []; Net.pub('init', S.init);
     if (Array.isArray(data.log)) mergeLog(data.log);
     App.save(); App.render(); App.toast('Yedek geri yüklendi.');
   }
-  function fixChar(c) { const b = R.blankChar(); for (const k in b) if (c[k] === undefined) c[k] = b[k]; c.level = Math.max(1, Math.min(3, +c.level || 1)); return c; }
+  function fixChar(c) { const b = R.blankChar(); for (const k in b) if (c[k] === undefined) c[k] = b[k]; c.level = Math.max(1, Math.min(D.MAX_LEVEL || 5, +c.level || 1)); if (!Array.isArray(c.inv)) c.inv = []; return c; }
   App.fixChar = fixChar;
+  App.resetTable = () => resetTable();
   async function resetTable() {
     if (!await App.confirm('Masayı sıfırla?', 'Harita, tüm tokenlar, karakterler ve sıra silinecek. Geri almak için önce "Yedeği indir" ile yedek al.', 'Her şeyi sil')) return;
     Object.keys(S.toks).forEach(id => kill('t/' + id, S.toks[id]));
     Object.keys(S.chars).forEach(id => kill('c/' + id, S.chars[id]));
     if (S.meta.map && S.meta.map.img) App.deleteImg(S.meta.map.img);
     S.toks = {}; S.chars = {}; S.log = [];
-    App.setMeta({ v: S.meta.v, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: '' }, true);
+    App.setMeta({ v: S.meta.v, map: null, grid: { on: true, size: 70, ox: 0, oy: 0 }, title: S.meta.title || '', gk: S.meta.gk, set: S.meta.set }, true);
     App.setInit({ v: S.init.v, list: [], turn: 0, round: 1 }, true);
     Net.pub('log', { list: [] });
     App.save(); App.render(); App.toast('Masa sıfırlandı.');
@@ -605,15 +623,20 @@
   };
   // Ortak pencere: düğmeye basılınca değeri döndürür. Yalnızca "close" olayına
   // güvenmiyoruz; bazı tarayıcılar arka plandaki sekmede bu olayı geciktiriyor.
+  let dlgFin = null;
+  App.closeDialog = () => { if (dlgFin) dlgFin(''); };
   App.dialog = function (html) {
     return new Promise(res => {
       const d = $('#dialog'); let done = false;
-      const fin = v => { if (done) return; done = true; if (d.open) d.close(v); res(v); };
-      d.innerHTML = html; d.returnValue = '';
-      d.onclose = () => fin(d.returnValue);
+      if (d.open && dlgFin) dlgFin('');
+      const fin = v => { if (done) return; done = true; if (dlgFin === fin) dlgFin = null; if (d.open) d.close(v); res(v); };
+      dlgFin = fin;
+      d.innerHTML = html; d.returnValue = ''; d.scrollTop = 0;
+      d.onclose = () => { if (!d.open) fin(d.returnValue); }; // önceki pencerenin geç gelen kapanışı yenisini kapatmasın
+      d.onclick = e => { if (e.target === d) fin(''); };
       d.oncancel = e => { e.preventDefault(); fin(''); };
       const f = $('form', d);
-      f.addEventListener('submit', e => { e.preventDefault(); fin(e.submitter ? e.submitter.value : ''); });
+      if (f) f.addEventListener('submit', e => { e.preventDefault(); fin(e.submitter ? e.submitter.value : ''); });
       const inp = $('input', d);
       if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fin('yes'); } });
       d.showModal();
@@ -629,17 +652,134 @@
     return p.then(v => v === 'yes' ? $('#dialog input').value : null);
   };
 
-  // ---------- Sekmeler ----------
+  // ---------- Gezinme ----------
+  const TABS = {
+    gm: [['init', 'Oyun', 'u-turn'], ['scene', 'Sahne', 'u-map'], ['mon', 'Canavar', 'u-monster'], ['sheet', 'Karakter', 'u-party'], ['dice', 'Zar', 'u-dice'], ['guide', 'Rehber', 'u-guide'], ['gm', 'Ayarlar', 'u-gear']],
+    player: [['sheet', 'Karakter', 'u-party'], ['dice', 'Zar', 'u-dice'], ['init', 'Sıra', 'u-turn'], ['guide', 'Rehber', 'u-guide']]
+  };
+  const tabsOf = () => TABS[App.isGM() ? 'gm' : 'player'];
   App.showTab = function (t) {
-    if (t === 'gm' && !App.isGM()) t = 'sheet';
+    const list = tabsOf().map(x => x[0]);
+    if (t !== 'board' && !list.includes(t)) t = list[0];
     S.ui.tab = t;
     if (t !== 'board') S.ui.sideTab = t;
-    const side = S.ui.sideTab || 'sheet';
+    const side = S.ui.sideTab && list.includes(S.ui.sideTab) ? S.ui.sideTab : list[0];
     document.body.dataset.tab = t;
-    $$('.bottomtabs .tabbtn').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    $$('.sidetabs .tabbtn').forEach(b => b.classList.toggle('on', b.dataset.tab === side));
+    if (t !== 'board') App.closeQuick();
+    $$('.tabbtn').forEach(b => { const on = b.dataset.tab === (b.closest('.bottomtabs') ? t : side); b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
     $$('.side .tabpane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + side));
+    $('#side-title').textContent = (tabsOf().find(x => x[0] === side) || ['', ''])[1];
+    if (t === 'guide' || side === 'guide') App.Guide && App.Guide.mount($('#tab-guide'));
     if (t === 'board' && App.Board) App.Board.resize();
+  };
+  function buildNav() {
+    const btn = x => `<button class="tabbtn" data-act="tab" data-tab="${x[0]}">${App.ic(x[2])}<span>${x[1]}</span></button>`;
+    $('.sidetabs').innerHTML = tabsOf().map(btn).join('');
+    $('.bottomtabs').innerHTML = App.isGM() ? btn(['board', 'Harita', 'u-map']) + ['init', 'mon', 'dice'].map(k => btn(TABS.gm.find(x => x[0] === k))).join('') + `<button class="tabbtn" data-act="menu">${App.ic('u-gear')}<span>Menü</span></button>` : '';
+  }
+
+  // ---------- Telefon: ikon şeridi, alt kart, hızlı panel ----------
+  const RAIL = [['dice', 'Zar', 'u-dice'], ['attack', 'Saldır', 'u-attack'], ['spells', 'Büyü', 'u-spell'], ['skills', 'Beceri', 'u-skill'], ['bag', 'Çanta', 'u-bag'], ['hp', 'Can', 'u-heart']];
+  App.quick = function (k) {
+    if (!App.phone() && k !== 'dice') { S.ui.sec = k; App.showTab('sheet'); App.Sheet.render(); return; }
+    S.ui.quick = S.ui.quick === k ? '' : k;
+    if (S.ui.tab !== 'board') { S.ui.quick = k; App.showTab('board'); S.ui.quick = k; }
+    if (App.Board) { App.Board.deselect(); if (App.phone()) App.Board.peek(!!S.ui.quick); }
+    renderQuick(); renderHud();
+  };
+  App.closeQuick = function () { if (!S.ui.quick) return; S.ui.quick = ''; if (App.Board && App.Board.peek) App.Board.peek(false); renderQuick(); renderHud(); };
+  let quickKey = '';
+  function renderQuick() {
+    const q = $('#quick'), k = S.ui.quick;
+    if (!k || App.isGM()) { q.hidden = true; quickKey = ''; return; }
+    const c = App.Sheet && App.Sheet.current();
+    const name = (RAIL.find(x => x[0] === k) || ['', 'Zar', 'u-dice']);
+    if (quickKey !== k) {
+      q.innerHTML = `<header class="q-head">${App.ic(name[2])}<b>${name[1]}</b>${k !== 'dice' && c ? `<small>${esc(c.name || '')}</small>` : ''}<button class="icon" data-act="qclose" aria-label="Kapat">✕</button></header><div class="q-body"></div>`;
+      quickKey = k; q.hidden = false; q.classList.remove('in'); void q.offsetWidth; q.classList.add('in');
+      if (k === 'dice') { renderDice(); return; }
+    }
+    if (k !== 'dice' && App.Sheet) App.Sheet.renderQuick($('.q-body', q), k);
+  }
+  App.renderQuick = renderQuick;
+  // Başlıktan aşağı çekince kapanır.
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('.q-head'); if (!h || e.target.closest('button')) return;
+    const y0 = e.clientY, q = $('#quick');
+    const mv = ev => { q.style.transform = `translateY(${Math.max(0, ev.clientY - y0)}px)`; };
+    const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); q.style.transform = ''; if (ev.clientY - y0 > 60) App.closeQuick(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  let wasMyTurn = false;
+  function renderHud() {
+    const gm = App.isGM(), I = S.init, cur = I.started && I.list[I.turn];
+    // Sıra göstergesi
+    const tb = $('#turnbar'), mine = App.myTurn();
+    tb.hidden = !cur;
+    if (cur) {
+      tb.className = mine ? 'mine' : '';
+      setHTML(tb, `<span><small>${I.round}. tur</small> ${mine ? '<b>Senin sıran!</b>' : 'Sıra: <b>' + esc(App.initVisible(cur) ? App.initName(cur) : 'GM') + '</b>'}</span>${gm ? '<button class="btn small" data-act="initnext">Sıradaki ›</button>' : mine ? '<button class="btn small" data-act="endturn">Bitir</button>' : ''}`);
+    }
+    if (mine && !wasMyTurn) { App.toast('Senin sıran! Hareket et ve bir aksiyon yap.'); try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) { } }
+    wasMyTurn = mine;
+    // Oyuncu şeridi
+    const rail = $('#rail'), strip = $('#strip');
+    rail.hidden = gm; strip.hidden = gm; $('.bottomtabs').hidden = !gm;
+    if (gm) return;
+    const c = App.Sheet && App.Sheet.current();
+    if (!c) {
+      setHTML(rail, `<button class="rl-b ${S.ui.quick === 'dice' ? 'on' : ''}" data-act="q" data-q="dice">${App.ic('u-dice')}<span>Zar</span></button>`);
+      setHTML(strip, `<button class="btn primary st-new" data-sh="new">Karakterini oluştur</button><button class="st-menu" data-act="menu" aria-label="Menü">${App.ic('u-gear')}<span>Menü</span></button>`);
+      return;
+    }
+    const o = R.compute(c), hp = c.hp.cur == null ? o.maxHp : c.hp.cur;
+    const items = RAIL.filter(x => x[0] !== 'spells' || App.Sheet.hasSpells(c, o));
+    rail.classList.toggle('shut', !S.ui.rail);
+    setHTML(rail, (S.ui.rail ? items.map(x => `<button class="rl-b ${S.ui.quick === x[0] ? 'on' : ''}" data-act="q" data-q="${x[0]}" aria-pressed="${S.ui.quick === x[0]}">${App.ic(x[2])}<span>${x[1]}</span></button>`).join('') : '')
+      + `<button class="rl-t" data-act="rail" aria-label="${S.ui.rail ? 'Kısayolları gizle' : 'Kısayolları aç'}">${S.ui.rail ? '›' : App.ic('u-dice')}</button>`);
+    setHTML(strip, `<button class="st-me" data-act="tab" data-tab="sheet" aria-label="Karakter kağıdı"><img src="${App.avatarURL(c)}" alt=""><span><b>${esc(c.name || 'İsimsiz')}</b>${hpBar(hp, o.maxHp)}</span></button>
+      <span class="st-ac" title="Zırh Sınıfı"><small>AC</small><b>${o.ac}</b></span>
+      <button class="st-menu" data-act="menu" aria-label="Menü">${App.ic('u-guide')}<span>Menü</span></button>`);
+  }
+  App.renderHud = renderHud;
+
+  App.menu = async function () {
+    const gm = App.isGM(), phone = App.phone();
+    const row = (v, ic, t, d) => `<button value="${v}" class="mrow">${App.ic(ic)}<span><b>${t}</b><small>${d}</small></span></button>`;
+    const v = await App.dialog(`<form method="dialog" class="dlg menu"><h3>${esc(S.me.name)} <small class="muted">${gm ? 'GM' : 'oyuncu'} · ${esc(S.meta.title || S.room)}</small></h3>
+      ${gm ? (phone ? row('t:scene', 'u-map', 'Sahne', 'Harita, sis, müzik') + row('t:sheet', 'u-party', 'Karakterler', 'Oyuncuların kağıtları') + row('t:guide', 'u-guide', 'Rehber', 'Kural, eşya ve büyü ara') + row('t:gm', 'u-gear', 'Ayarlar', 'Davet linki, şifre, izinler, yedek') : row('t:gm', 'u-gear', 'Ayarlar', 'Davet linki, şifre, izinler, yedek'))
+        : row('t:sheet', 'u-party', 'Karakter kağıdı', 'Bütün bilgilerin') + row('t:init', 'u-turn', 'Sıra ve grup', 'Kim ne zaman oynuyor, kim ne durumda') + row('t:guide', 'u-guide', 'Rehber', 'Kural, eşya, büyü ve ırkları ara') + (phone ? row('t:dice', 'u-dice', 'Zar geçmişi', 'Atılan bütün zarlar') : '') + row('help', 'u-feather', 'Nasıl oynanır?', 'İlk kez oynayanlar için kısa anlatım')}
+      ${gm ? '' : row('gm', 'u-crown', 'GM olarak gir', 'Yalnızca oyunu yöneten kişi için, şifre ister')}
+      ${row('out', 'u-lock', gm ? 'Oyuncu olarak gir ya da çık' : 'Adını değiştir ya da çık', 'Karakterlerin silinmez')}
+      <div class="btnrow end"><button value="" class="btn">Kapat</button></div></form>`);
+    if (v.startsWith('t:')) { App.showTab(v.slice(2)); if (v === 't:sheet' && !gm) App.Sheet.render(); }
+    if (v === 'help') App.tour(true);
+    if (v === 'gm') becomeGM();
+    if (v === 'out') leave();
+  };
+  // Oyuncuyken GM'e geç: şifre doğruysa bu cihaz GM olarak kaydedilir.
+  async function becomeGM() {
+    const gk = S.meta.gk;
+    if (App.pwOK) {
+      const pw = await App.askGmPassword('GM olarak gir', gk ? 'Bu masanın GM şifresini yaz.' : 'Bu masada henüz GM şifresi yok. Bir şifre belirle (en az 4 karakter); bundan sonra GM girişi bu şifreyle olur.', 'GM olarak gir');
+      if (pw === null) return;
+      if (gk ? !await App.checkGk(pw, gk) : pw.length < 4) return App.toast(gk ? 'Şifre yanlış.' : 'Şifre en az 4 karakter olmalı.', 'err');
+      if (!gk) { const m = deep(S.meta); m.gk = await App.makeGk(pw); App.setMeta(m, true); }
+    }
+    localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(Object.assign({}, S.me, { role: 'gm' })));
+    setTimeout(() => location.reload(), 400);
+  }
+  async function leave() {
+    if (!await App.confirm('Masadan çık?', 'Bu cihazdaki adın ve rolün unutulur; giriş ekranı yeniden açılır. Karakterin silinmez.', 'Çık')) return;
+    localStorage.removeItem(NS + 'dm.me.' + S.room); location.reload();
+  }
+  App.tour = async function (force) {
+    const k = App.isGM() ? 'gm' : 'player', key = NS + 'dm.tour.' + k;
+    if (!D.TOUR || (!force && localStorage.getItem(key))) return;
+    localStorage.setItem(key, '1');
+    await App.dialog(`<form method="dialog" class="dlg tour"><h3>${k === 'gm' ? 'GM ekranı kısaca' : 'Nasıl oynanır?'}</h3><ol>${D.TOUR[k].map(x => `<li><b>${esc(x.t)}</b><p>${esc(x.d)}</p></li>`).join('')}</ol>
+      ${k === 'player' && D.CHEAT ? `<h4>Sıran gelince</h4><ul class="cheat">${D.CHEAT.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      <div class="btnrow end"><button value="" class="btn primary">Anladım</button></div></form>`);
   };
 
   // parts: null = hepsi; ya da changed() türlerinden oluşan küme.
@@ -657,18 +797,17 @@
     }
     // Token/bağlantı mesajı: kağıttaki "haritada mı" ve sahip adı değiştiyse kağıdı da çiz.
     if (all || ((has('board') || has('pres')) && App.Sheet && App.Sheet.stale())) App.Sheet && App.Sheet.render();
-    if (all || has('board') || has('pres')) renderInit();
-    const gmEl = $('#tab-gm');
-    if ((all || has('pres') || has('board')) && gmEl && !gmEl.contains(document.activeElement)) renderGM();
+    if (all || has('board') || has('pres')) { renderInit(); if (App.isGM() && App.GM) App.GM.render(); }
+    if (all || has('board')) { renderHud(); if (S.ui.quick && S.ui.quick !== 'dice') renderQuick(); }
     if (!$('#tab-dice').innerHTML) renderDice(); else if (all || has('log')) renderLog();
   };
   function renderHeader() {
     const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p));
-    $('#hdr-me').innerHTML = `<span class="role ${App.isGM() ? 'gm' : ''}">${App.isGM() ? 'GM' : 'Oyuncu'}</span> ${esc(S.me.name)}`;
+    setHTML($('#hdr-me'), `<span class="role ${App.isGM() ? 'gm' : ''}">${App.isGM() ? 'GM' : 'Oyuncu'}</span> ${esc(S.me.name)}`);
     $('#hdr-gm').textContent = App.isGM() ? '' : (gmOn ? 'GM masada' : 'GM bağlı değil');
     $('#hdr-gm').className = 'gmstate ' + (gmOn ? 'on' : '');
+    $('#hdr-title').textContent = S.meta.title || 'Masa';
     $('#hdr-room').textContent = S.room;
-    $$('.gm-only').forEach(e => e.hidden = !App.isGM());
   }
   function setConn(s) {
     const el = $('#conn'); if (!el) return;
@@ -684,19 +823,18 @@
     if (b.tagName === 'INPUT' && (b.type === 'file' || b.type === 'checkbox' || b.type === 'range')) return;
     switch (a) {
       case 'tab': App.showTab(b.dataset.tab); break;
-      case 'die': tray.die = +b.dataset.d; renderDice(); break;
+      case 'menu': App.menu(); break;
+      case 'q': App.quick(b.dataset.q); break;
+      case 'qclose': App.closeQuick(); break;
+      case 'rail': S.ui.rail = !S.ui.rail; if (!S.ui.rail) App.closeQuick(); renderHud(); break;
+      case 'endturn': { const cur = S.init.list[S.init.turn]; if (!cur || !App.myTurn()) break; const gmOn = Object.values(S.pres).some(p => p.role === 'gm' && App.isOn(p)); if (gmOn && Net.status === 'online') Net.event('e/next', { id: cur.id }); else App.nextTurn(1); break; }
+      case 'die': trayRoll(+b.dataset.d); break;
       case 'trayn': tray.n = Math.max(1, Math.min(20, tray.n + +b.dataset.x)); renderDice(); break;
       case 'traym': tray.mod = Math.max(-20, Math.min(30, tray.mod + +b.dataset.x)); renderDice(); break;
-      case 'trayroll': trayRoll(); break;
       case 'adv': S.ui.adv = b.dataset.v; renderAdv(); break;
       case 'myinit': { const c = S.chars[b.dataset.id]; if (c) App.rollInitFor(c); break; }
-      case 'initnext': case 'initprev': {
-        const I = deep(S.init); if (!I.list.length) break;
-        I.started = true; I.turn += a === 'initnext' ? 1 : -1;
-        if (I.turn >= I.list.length) { I.turn = 0; I.round++; }
-        if (I.turn < 0) { I.turn = I.list.length - 1; I.round = Math.max(1, I.round - 1); }
-        App.setInit(I); break;
-      }
+      case 'initnext': App.nextTurn(1); break;
+      case 'initprev': App.nextTurn(-1); break;
       case 'initdel': { const I = deep(S.init); const ix = I.list.findIndex(x => x.id === b.dataset.id); if (ix >= 0) { I.list.splice(ix, 1); if (I.turn > ix) I.turn--; if (I.turn >= I.list.length) I.turn = 0; } App.setInit(I); break; }
       case 'initset': {
         const e2 = S.init.list.find(x => x.id === b.dataset.id); if (!e2) break;
@@ -712,13 +850,14 @@
         });
         break;
       }
-      case 'initclear': if (await App.confirm('Sırayı temizle?', 'Savaş sırası boşaltılacak.', 'Temizle')) App.setInit({ v: S.init.v, list: [], turn: 0, round: 1 }); break;
+      case 'initclear': if (await App.confirm('Savaşı bitir?', 'Savaş sırası boşaltılacak.', 'Bitir')) App.setInit({ v: S.init.v, list: [], turn: 0, round: 1 }); break;
       case 'copylink': copyText(App.link()); break;
       case 'mapdel': {
         if (!await App.confirm('Haritayı kaldır?', 'Harita herkesin ekranından kalkar. Tokenlar yerinde kalır.', 'Kaldır')) break;
         const m = deep(S.meta); const old = m.map && m.map.img; m.map = null; App.setMeta(m); if (old) App.deleteImg(old); break;
       }
       case 'npcadd': addNPC(); break;
+      case 'gmpw': App.setGmPassword(); break;
       case 'export': exportJSON(); break;
       case 'reset': resetTable(); break;
       case 'switchbroker': {
@@ -727,16 +866,15 @@
         localStorage.setItem(NS + 'dm.me.' + S.room, JSON.stringify(S.me));
         location.hash = S.room + (S.broker ? '~' + S.broker : ''); break;
       }
-      case 'whoami': {
-        if (!await App.confirm('Masadan çık?', 'Bu cihazdaki adın ve rolün unutulur; yeniden giriş ekranı açılır. Karakterin silinmez.', 'Çık')) break;
-        localStorage.removeItem(NS + 'dm.me.' + S.room); location.reload(); break;
-      }
+      case 'whoami': leave(); break;
     }
   });
   document.addEventListener('change', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const a = b.dataset.act;
     if (a === 'hidden') { S.ui.hidden = b.checked; }
+    if (a === 'opt') { App.setOpt(b.dataset.k, b.type === 'checkbox' ? (b.checked ? 1 : 0) : b.value); }
+    if (a === 'title') { const m = deep(S.meta); m.title = b.value.trim().slice(0, 40); App.setMeta(m); }
     if (a === 'gridon') { const m = deep(S.meta); m.grid = Object.assign({}, m.grid, { on: b.checked }); App.setMeta(m); }
     if (a === 'mapfile' && b.files[0]) {
       const f = b.files[0]; b.value = '';
@@ -744,7 +882,7 @@
       try {
         const r = await App.processImage(f, 2600, false, 0.8);
         const m = deep(S.meta); const old = m.map && m.map.img;
-        m.map = { img: App.addImg(r.url), w: r.w, h: r.h };
+        m.map = { img: App.addImg(r.url), w: r.w, h: r.h, name: (f.name || 'Harita').replace(/\.[a-z0-9]+$/i, '').slice(0, 40) }; delete m.fog;
         App.setMeta(m); if (old) App.deleteImg(old);
         App.toast('Harita yüklendi; herkes görüyor.'); App.showTab('board'); App.Board && App.Board.fit();
       } catch (err) { App.toast(err.message || 'Harita yüklenemedi.', 'err'); }
@@ -811,41 +949,54 @@
     });
     if (me && me.name && me.pid) enter(me); else showJoin(pid);
   }
-  function announce() { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 1, pid: S.me.pid, t: Date.now() }); }
+  function announce() { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 1, pid: S.me.pid, t: Date.now(), st: S.ui.st || '' }); }
+  App.setStatus = st => { if (S.ui.st !== st) { S.ui.st = st; if (Net.status === 'online') announce(); } };
   // Çevrimiçi sayılmak için son 3 dakikada ses vermiş olmak gerekir (sayfa düzgün kapanınca sunucu "çıktı" demez).
   App.isOn = p => !!(p && p.on && (!p.t || Math.abs(Date.now() - p.t) < 180000));
   setInterval(() => { if (Net.status === 'online') announce(); }, 60000);
   addEventListener('pagehide', () => { if (S.me) Net.pub('p/' + S.me.pid, { name: S.me.name, role: S.me.role, on: 0, pid: S.me.pid, t: Date.now() }); });
 
+  function gateHeroes() {
+    const H = (D.HEROES || []).slice(); if (!H.length) return '';
+    const pick = ['fighter', 'wizard', 'rogue', 'cleric', 'barbarian'].map(k => H.find(h => h.cls === k)).filter(Boolean);
+    return `<div class="gate-heroes" aria-hidden="true">${pick.map(h => { const e = D.CLASSES[h.cls].equip; return `<img src="${Avatar.url(h.avatar, h.species, { armor: e.armor, shield: e.shield, weapons: e.weapons, cls: h.cls })}" alt="">`; }).join('')}</div>`;
+  }
   function showLanding() {
     $('#gate').hidden = false; $('#app').hidden = true;
-    $('#gate').innerHTML = `<div class="gate-card">
-      <div class="brand big">${App.logo()}<div><h1>Masa</h1><p>Arkadaşlarınla D&D oynamak için ortak harita, karakter kağıdı ve zar.</p></div></div>
-      <button class="btn primary big" data-gate="new">Yeni masa kur (GM)</button>
-      <p class="or">ya da</p>
-      <form data-gate="joinform" class="joinrow"><input name="code" placeholder="Masa kodu (ör. ejder-ab12c)" aria-label="Masa kodu" autocomplete="off"><button class="btn">Katıl</button></form>
+    $('#gate').innerHTML = `<div class="gate-card">${gateHeroes()}
+      <div class="brand big">${App.logo()}<div><h1>Masa</h1><p>Arkadaşlarınla D&D oynamak için ortak harita, karakter ve zar.</p></div></div>
+      <form data-gate="joinform" class="joinrow"><input name="code" placeholder="Masa kodu (ör. ejder-ab12c)" aria-label="Masa kodu" autocomplete="off"><button class="btn primary">Katıl</button></form>
       <p class="muted small">Oyuncuysan GM'in gönderdiği linke tıklaman yeterli.</p>
+      <p class="or">ya da</p>
+      <button class="btn big" data-gate="new">Yeni masa kur (oyunu sen yöneteceksen)</button>
       ${App.footer()}
     </div>`;
   }
+  // Herkes oyuncu olarak girer. GM girişi küçük bir düğmenin arkasında ve şifreli.
   function showJoin(pid) {
     $('#gate').hidden = false; $('#app').hidden = true;
     const last = localStorage.getItem(NS + 'dm.lastName') || '';
     const wantGM = sessionStorage.getItem('dm.newgm') === S.room;
-    $('#gate').innerHTML = `<form class="gate-card" data-gate="join" novalidate>
-      <div class="brand">${App.logo()}<div><h1>Masaya katıl</h1><p>Masa: <b>${esc(S.room)}</b></p></div></div>
-      <label class="field">Adın<input name="name" maxlength="24" value="${esc(last)}" placeholder="ör. Ayşe" autocomplete="nickname" required></label>
-      <p class="err" data-err hidden>Önce adını yaz.</p>
-      <div class="role-pick">
-        <button class="btn primary big" value="player" ${wantGM ? 'hidden' : ''}>Oyuncuyum</button>
-        <button class="btn ${wantGM ? 'primary big' : ''}" value="gm">GM'im (oyunu ben yönetiyorum)</button>
-      </div>
-      <p class="muted small">Giriş ya da şifre yok. Aynı adla tekrar girersen karakterin seni bulur.</p>
-      ${App.footer()}
-    </form>`;
-    setTimeout(() => $('#gate input[name=name]').focus(), 50);
+    const name = `<label class="field">Adın<input name="name" maxlength="24" value="${esc(last)}" placeholder="ör. Ayşe" autocomplete="nickname" required></label>`;
+    const pw = `<label class="field">GM şifresi<input name="pw" type="password" maxlength="60" autocomplete="off" placeholder="${wantGM ? 'En az 4 karakter' : 'Şifre'}"></label>`;
+    $('#gate').innerHTML = wantGM ? `<form class="gate-card" data-gate="join" novalidate>
+      <div class="brand">${App.logo()}<div><h1>Masanı kur</h1><p>Kod: <b>${esc(S.room)}</b></p></div></div>
+      ${name}<label class="field">Masanın adı <input name="title" maxlength="40" placeholder="ör. Cuma one-shot'ı"></label>
+      ${App.pwOK ? pw + '<p class="muted small">Oyuncular yanlışlıkla GM olarak giremesin diye. Başka yerde kullandığın bir şifreyi yazma.</p>' : ''}
+      <p class="err" data-err hidden></p>
+      <button class="btn primary big" value="gm">Masayı kur</button>${App.footer()}</form>`
+      : `<form class="gate-card" data-gate="join" novalidate>${gateHeroes()}
+      <div class="brand">${App.logo()}<div><h1>${esc(S.meta.title || 'Masaya katıl')}</h1><p>Masa kodu: <b>${esc(S.room)}</b></p></div></div>
+      ${name}<p class="err" data-err hidden></p>
+      <button class="btn primary big" value="player">Oyuna gir</button>
+      <p class="muted small">Kayıt yok. Aynı adla tekrar girersen karakterin seni bulur.</p>
+      <details class="gmdoor"><summary>${App.ic('u-gear')} GM girişi</summary>
+        <p class="muted small">Oyunu sen yönetiyorsan. Oyuncuysan buna gerek yok.</p>
+        ${App.pwOK ? pw : ''}<button class="btn" value="gm">GM olarak gir</button></details>
+      ${App.footer()}</form>`;
+    setTimeout(() => { const i = $('#gate input[name=name]'); if (i && !App.phone()) i.focus(); }, 50);
   }
-  document.addEventListener('submit', e => {
+  document.addEventListener('submit', async e => {
     const f = e.target.closest('[data-gate]'); if (!f) return;
     e.preventDefault();
     if (f.dataset.gate === 'joinform') {
@@ -854,18 +1005,30 @@
       if (location.hash.slice(1) === code) location.reload(); else location.hash = code; return;
     }
     if (f.dataset.gate === 'join') {
-      const role = e.submitter && e.submitter.value === 'gm' ? 'gm' : 'player';
+      // Şifre kutusunda Enter'a basan GM girişi istiyordur; ad kutusunda basan oyuncudur.
+      const wantGM = sessionStorage.getItem('dm.newgm') === S.room;
+      const role = wantGM || (e.submitter && e.submitter.value === 'gm') || (f.pw && f.pw.value && document.activeElement === f.pw) ? 'gm' : 'player';
       const name = (f.name.value || '').trim().replace(/\s+/g, ' ').slice(0, 24);
       if (!name) { const er = $('[data-err]', f); er.textContent = 'Önce adını yaz.'; er.hidden = false; f.name.focus(); return; }
       // Masadaki karakterler henüz gelmediyse kısa bekle; yoksa aynı adla dönen oyuncu karakterini bulamaz.
-      if (role === 'player' && !App.synced && !f.dataset.waited) {
+      if (!wantGM && !App.synced && !f.dataset.waited) {
         const er = $('[data-err]', f), btns = $$('button', f), sub = e.submitter;
-        er.textContent = 'Masaya bağlanılıyor…'; er.hidden = false; btns.forEach(b => b.disabled = true);
+        er.textContent = 'Masaya bağlanılıyor…'; er.className = 'muted'; er.hidden = false; btns.forEach(b => b.disabled = true);
         let done = false;
-        const go = () => { if (done) return; done = true; btns.forEach(b => b.disabled = false); er.hidden = true; f.dataset.waited = '1'; f.requestSubmit(sub); };
-        App.whenSynced = go; setTimeout(go, 6000);
+        const go = () => { if (done) return; done = true; btns.forEach(b => b.disabled = false); er.hidden = true; er.className = 'err'; f.dataset.waited = '1'; f.requestSubmit(sub); };
+        App.whenSynced = go; setTimeout(go, role === 'gm' ? 16000 : 11000);
         return;
       }
+      if (role === 'gm' && App.pwOK) {
+        const er = $('[data-err]', f), pw = (f.pw && f.pw.value) || '', bad = t => { er.textContent = t; er.hidden = false; f.pw && f.pw.focus(); };
+        if (S.meta.gk) { if (!pw) return bad('GM şifresini yaz.'); if (!await App.checkGk(pw, S.meta.gk)) return bad('GM şifresi yanlış.'); }
+        else {
+          if (!wantGM && !App.synced) { delete f.dataset.waited; return bad('Masaya bağlanılamadı. İnternetini kontrol edip tekrar dene.'); }
+          if (pw.length < 4) return bad(wantGM ? 'Bir GM şifresi belirle (en az 4 karakter).' : 'Bu masada henüz GM şifresi yok. Buraya yeni bir şifre yaz (en az 4 karakter), bundan sonra onunla girersin.');
+          S.meta = Object.assign(deep(S.meta), { gk: await App.makeGk(pw), v: (S.meta.v || 0) + 1 });
+        }
+      }
+      if (wantGM && f.title && f.title.value !== undefined) { const t = $('[name=title]', f).value.trim().slice(0, 40); if (t) S.meta = Object.assign(deep(S.meta), { title: t, v: (S.meta.v || 0) + 1 }); }
       let pid = pidGet();
       const devicePid = pid;
       // Başka cihazdan aynı adla girildiyse karakteri sahiplen
@@ -904,15 +1067,20 @@
     S.me = me;
     $('#gate').hidden = true; $('#app').hidden = false;
     document.body.classList.toggle('is-gm', me.role === 'gm');
-    if (Net.status === 'online') { announce(); setTimeout(keeperSync, 1500); }
+    document.body.classList.toggle('is-player', me.role !== 'gm');
+    if (Net.status === 'online') { announce(); setTimeout(keeperSync, 300); }
+    buildNav();
     App.Board.init();
-    App.showTab(me.role === 'player' && !App.myChars().length ? 'sheet' : (innerWidth < 900 ? 'board' : 'sheet'));
+    S.ui.sideTab = me.role === 'gm' ? 'init' : 'sheet';
+    App.showTab(App.phone() ? 'board' : S.ui.sideTab);
     App.render();
-    if (me.role === 'gm' && !S.meta.v) App.setMeta(deep(S.meta), true);
+    if (me.role === 'gm') { if (!S.meta.v) App.setMeta(deep(S.meta), true); setTimeout(() => App.tour(), 600); }
+    // Karakteri olmayan oyuncuyu doğrudan oluşturma ekranına al (masadaki karakterler geldikten sonra).
+    else { const go = () => { if (!App.myChars().length && App.opt('edit') && App.Wizard && $('#wizard').hidden) App.Wizard.start(); }; if (App.synced) go(); else App.whenSynced = () => setTimeout(go, 600); }
   }
 
   App.logo = () => `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><polygon points="24,3 43,14 43,34 24,45 5,34 5,14" fill="none" stroke="currentColor" stroke-width="2.5"/><polygon points="24,12 35,31 13,31" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 3 L24 12 M43 14 L35 31 M5 14 L13 31 M24 45 L13 31 M24 45 L35 31" stroke="currentColor" stroke-width="1.5"/><text x="24" y="28" text-anchor="middle" font-size="9" font-family="Alegreya, serif" font-weight="700" fill="currentColor">20</text></svg>`;
-  App.footer = () => `<p class="attrib">This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; hazır canavarlar SRD 5.1 ve 5.2'den (ikisi de CC BY 4.0) uyarlandı. Resmî bir Wizards of the Coast ürünü değildir. Canavar ikonları: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (${(window.ICON_AUTHORS || []).join(', ')}), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Göllü mağara haritası: Ferrin, <a href="https://opengameart.org/content/cavern-battlemap" target="_blank" rel="noopener">OpenGameArt</a> (CC0).</p>`;
+  App.footer = () => `<details class="attrib"><summary>Kaynaklar ve lisans (SRD 5.2, CC BY 4.0)</summary><p>This work includes material from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>. The SRD 5.2 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>. Kural açıklamaları SRD 5.2'den kısaltılıp Türkçeleştirildi; hazır canavarlar SRD 5.1 ve 5.2'den (ikisi de CC BY 4.0) uyarlandı. Resmî bir Wizards of the Coast ürünü değildir. Canavar, eşya ve arayüz simgeleri: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (${(window.ICON_AUTHORS || []).join(', ')}), <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Göllü mağara haritası: Ferrin, <a href="https://opengameart.org/content/cavern-battlemap" target="_blank" rel="noopener">OpenGameArt</a> (CC0).</p></details>`;
 
   addEventListener('hashchange', () => location.reload());
   addEventListener('DOMContentLoaded', boot);

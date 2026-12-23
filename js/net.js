@@ -21,47 +21,71 @@
       Net.sent = [];
       Net.client = { connected: true, options: {}, on() { }, subscribe(t, o, cb) { cb && cb(); }, unsubscribe() { }, reconnect() { },
         publish(t, p) { Net.sent.push([t.slice(Net.base.length), p ? JSON.parse(p) : null]); } };
-      setStatus('online'); Net.connectedOnce = true; return;
+      setStatus('online'); Net.connectedOnce = true; setTimeout(() => handlers.onOnline && handlers.onOnline(true), 0); return;
     }
+    open(b.url, pid, 0);
+  };
+  // Ücretsiz sunucu bazen bağlantıyı kabul edip hiç veri göndermiyor, telefon da uyanınca ölü bir bağlantıyı
+  // açık sanabiliyor. O yüzden bağlanınca ve arada bir kendimize işaret mesajı yollarız; geri gelmezse yeni bağlantı açarız.
+  let guard = 0, beatT = 0, beatN = null;
+  const mark = () => Math.random().toString(36).slice(2, 10);
+  function open(url, pid, fails) {
+    const old = Net.client; clearTimeout(guard); clearTimeout(beatT); beatN = null; Net.syncN = null;
+    if (old) { Net.client = null; try { old.end(true); } catch (e) { } }
     setStatus('connecting');
-    const c = mqtt.connect(b.url, {
+    const c = mqtt.connect(url, {
       clientId: 'dm_' + pid.slice(0, 10) + '_' + Math.random().toString(36).slice(2, 7),
-      keepalive: 30, reconnectPeriod: 2500, connectTimeout: 10000, clean: true, resubscribe: false,
+      keepalive: 30, reconnectPeriod: 2000, connectTimeout: 9000, clean: true, resubscribe: false,
       will: { topic: Net.base + 'p/' + pid, payload: JSON.stringify({ on: 0, pid }), qos: 1, retain: true }
     });
     Net.client = c;
-    // Bağlanınca: abone ol, sonra kendimize bir işaret mesajı yolla. İşaret geri geldiğinde
-    // sunucudaki kayıtlı son haller de gelmiş demektir; eksikleri ancak o zaman yeniden yolla.
-    let readyT = 0;
-    const ready = n => {
-      if (Net.syncN !== n) return; Net.syncN = null; clearTimeout(readyT);
+    const live = () => Net.client === c;
+    const again = () => { if (live()) open(url, pid, fails + 1); };
+    // Veri geldikçe süre uzar (yavaş telefonda büyük harita inerken bağlantı kesilmesin).
+    const watch = () => { clearTimeout(guard); guard = setTimeout(again, Math.min(20000, 5000 + fails * 4000)); };
+    // İşaret geri geldiyse sunucudaki kayıtlı son haller de gelmiş demektir; eksikleri ancak o zaman yeniden yolla.
+    const ready = () => {
+      Net.syncN = null; clearTimeout(guard); fails = 0;
       Net.lastSync = Date.now();
       setStatus('online');
-      handlers.onOnline && handlers.onOnline(!Net.connectedOnce);
-      Net.connectedOnce = true;
+      const first = !Net.connectedOnce; Net.connectedOnce = true;
+      Net.handlers.onOnline && Net.handlers.onOnline(first);
+    };
+    Net.beat = () => {
+      if (!live() || !c.connected || Net.status !== 'online' || beatN) return;
+      beatN = mark(); c.publish(Net.base + 'e/sync/' + beatN, '1', { qos: 0, retain: false });
+      clearTimeout(beatT); beatT = setTimeout(again, 7000);
     };
     c.on('connect', () => {
+      if (!live()) return;
+      Net.syncN = null; watch();
       c.subscribe(Net.base + '#', { qos: 1 }, () => {
-        const n = Math.random().toString(36).slice(2, 10);
-        Net.syncN = n;
-        c.publish(Net.base + 'e/sync/' + n, '1', { qos: 1, retain: false });
-        readyT = setTimeout(() => ready(n), 6000);
+        if (!live()) return;
+        Net.syncN = mark();
+        c.publish(Net.base + 'e/sync/' + Net.syncN, '1', { qos: 1, retain: false });
       });
     });
-    c.on('reconnect', () => setStatus('connecting'));
-    c.on('offline', () => setStatus('offline'));
-    c.on('close', () => { if (Net.status === 'online') setStatus('offline'); });
+    c.on('reconnect', () => { if (live()) { clearTimeout(beatT); beatN = null; setStatus('connecting'); } });
+    c.on('offline', () => { if (live()) setStatus('offline'); });
+    c.on('close', () => { if (live()) { clearTimeout(guard); clearTimeout(beatT); beatN = null; if (Net.status === 'online') setStatus('offline'); } });
     c.on('error', e => { console.warn('mqtt', e && e.message); });
     c.on('message', (topic, buf) => {
+      if (!live()) return;
       const path = topic.slice(Net.base.length);
-      if (path.startsWith('e/sync/')) { if (Net.syncN && path === 'e/sync/' + Net.syncN) ready(Net.syncN); return; }
+      if (path.startsWith('e/sync/')) {
+        const n = path.slice(7);
+        if (Net.syncN === n) ready(); else if (beatN === n) { beatN = null; clearTimeout(beatT); }
+        return;
+      }
+      if (Net.status !== 'online') watch();
       let data = null;
       if (buf && buf.length) {
         try { data = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { return; }
       }
-      handlers.onMsg && handlers.onMsg(path, data);
+      Net.handlers.onMsg && Net.handlers.onMsg(path, data);
     });
-  };
+  }
+  setInterval(() => { if (Net.beat && !document.hidden) Net.beat(); }, 40000);
   function setStatus(s) { Net.status = s; Net.handlers.onStatus && Net.handlers.onStatus(s); }
 
   Net.pub = function (path, obj, retain) {
@@ -84,7 +108,7 @@
     if (document.hidden) { hiddenAt = Date.now(); return; }
     const c = Net.client; if (!c) return;
     if (!c.connected) { try { c.reconnect(); } catch (e) { } }
-    else if (Date.now() - hiddenAt > 10000) Net.resync();
+    else if (Date.now() - hiddenAt > 10000) { Net.resync(); Net.beat && Net.beat(); }
   });
   addEventListener('online', () => { const c = Net.client; if (c && !c.connected) { try { c.reconnect(); } catch (e) { } } });
   Net.del = function (path) { return Net.pub(path, null, true); };

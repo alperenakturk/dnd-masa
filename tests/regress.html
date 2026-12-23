@@ -105,9 +105,9 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     const c = makeChar(G, 'cowner2', { owner: 'pnew02', ownerName: 'X', name: 'İkinci' });
     await recv(G, 'c/' + c.id, c);
     G.App.S.ui.charId = 'cowner1'; G.App.showTab('sheet'); G.App.Sheet.render(); await sleep(50);
-    await recv(G, 'p/pnew02', { name: 'Zeynep', role: 'player', on: 1, pid: 'pnew02', t: Date.now() });
+    await recv(G, 'p/pnew02', { name: 'Derya', role: 'player', on: 1, pid: 'pnew02', t: Date.now() });
     const chip = G.document.querySelector('#tab-sheet [data-sh=pick][data-id=cowner2]');
-    return (chip && chip.textContent.includes('Zeynep')) || 'çipte yazan: ' + (chip ? chip.textContent : 'çip yok');
+    return (chip && chip.textContent.includes('Derya')) || 'çipte yazan: ' + (chip ? chip.textContent : 'çip yok');
   });
 
   // 2) GM art arda iki hasar verir, oyuncu ilk hasarlı hâlin üstüne değişiklik yapar: ilk hasar iki kez sayılmamalı.
@@ -143,7 +143,7 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
   await test('İki parmak: kağıttaki parmak kalkınca bekleyen çizim yapılır', async () => {
     const c = makeChar(P, 'cpress', { owner: PLAYER.pid });
     await recv(P, 'c/' + c.id, c);
-    P.App.S.ui.charId = c.id; P.App.showTab('sheet'); P.App.Sheet.render(); await sleep(50);
+    P.App.S.ui.charId = c.id; P.App.S.ui.sec = 'skills'; P.App.showTab('sheet'); P.App.Sheet.render(); await sleep(50);
     const btn = P.document.querySelector('#tab-sheet [data-sh=save]'), vp = P.document.querySelector('.vp');
     ptr(P, btn, 'pointerdown', 1);
     ptr(P, vp, 'pointerdown', 2); ptr(P, vp, 'pointerup', 2);
@@ -151,7 +151,7 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     await recv(P, 'c/' + c.id, y);
     if (!btn.isConnected) return 'parmak basılıyken kağıt yeniden kuruldu';
     ptr(P, btn, 'pointerup', 1); await sleep(200);
-    const shown = (P.document.querySelector('#tab-sheet .hpnum b') || {}).textContent;
+    const shown = (P.document.querySelector('#tab-sheet .hpnum0') || {}).textContent;
     return shown === '3' || ('ekrandaki HP ' + shown + ' (beklenen 3)');
   });
 
@@ -162,7 +162,7 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     ptr(P, btn, 'pointerdown', 7);
     await recv(P, 'c/' + c.id, Object.assign(clone(c), { v: (c.v || 0) + 1, by: GM.pid, hp: { cur: 4, temp: 0 } }));
     await sleep(3400);
-    const shown = (P.document.querySelector('#tab-sheet .hpnum b') || {}).textContent;
+    const shown = (P.document.querySelector('#tab-sheet .hpnum0') || {}).textContent;
     return shown === '4' || ('ekrandaki HP ' + shown + ' (beklenen 4)');
   });
 
@@ -230,6 +230,77 @@ Sonuç sekme başlığında da yazar: <code>PASS n/n</code> ya da <code>FAIL</co
     const ok = !!G.document.querySelector('#musicdock iframe[src*="youtube-nocookie.com/embed/KecVJnJcSI4"]');
     G.App.Music.stop();
     return ok || 'GM\'de oynatıcı açılmadı';
+  });
+
+  // ---- 2. sürüm: şifre, izinler, sis, çanta, hızlı kurulum ----
+  const setOpts = (w, o) => recv(w, 'm', Object.assign(clone(w.App.S.meta), { v: (w.App.S.meta.v || 0) + 1, by: GM.pid, set: Object.assign({}, w.App.S.meta.set, o) }));
+  await test('GM şifresi: doğrusu geçer, yanlışı geçmez, şifrenin kendisi saklanmaz', async () => {
+    if (!G.App.pwOK) return 'bu tarayıcıda şifreleme yok';
+    const gk = await G.App.makeGk('deneme-sifre');
+    if (JSON.stringify(gk).includes('deneme-sifre')) return 'şifre açık yazılmış';
+    return (await G.App.checkGk('deneme-sifre', gk) && !await G.App.checkGk('deneme-sifrE', gk)) || 'kontrol yanlış';
+  });
+  await test('GM izinleri oyuncuda uygulanır (taşıma, sıra, düzenleme)', async () => {
+    const c = makeChar(P, 'cperm', { owner: PLAYER.pid }); await recv(P, 'c/' + c.id, c);
+    const t = { id: 'tperm', kind: 'pc', charId: c.id, x: 2, y: 2, size: 1, v: 1 }; await recv(P, 't/tperm', t);
+    const can = () => P.App.canMoveTok(P.App.S.toks.tperm);
+    if (!can() || !P.App.canBuild(c)) return 'baştan izin yok';
+    await setOpts(P, { move: 0, edit: 0 }); if (can() || P.App.canBuild(c)) return 'kapalıyken izin var';
+    await setOpts(P, { move: 1, edit: 1, turnMove: 1 });
+    await recv(P, 'init', { v: 90, by: GM.pid, started: true, round: 1, turn: 0, list: [{ id: 'e1', name: 'Başka', n: 20 }, { id: 'e2', name: c.name, n: 5, charId: c.id }] });
+    if (can()) return 'sırası değilken taşıyabiliyor';
+    await recv(P, 'init', { v: 91, by: GM.pid, started: true, round: 1, turn: 1, list: P.App.S.init.list });
+    const ok = can(); await setOpts(P, { turnMove: 0 }); await recv(P, 'init', { v: 92, by: GM.pid, started: false, round: 1, turn: 0, list: [] });
+    return ok || 'sırası gelince taşıyamıyor';
+  });
+  await test('Gizli ya da sisteki canavar oyuncuda çizilmez, GM\'de görünür', async () => {
+    const img = P.App.addImg('data:image/gif;base64,R0lGODlhAQABAAAAACw='), map = { img, w: 640, h: 640, name: 'x' }, grid = { on: true, size: 64, ox: 0, oy: 0 };
+    const at = (id, x, hid) => ({ id, kind: 'npc', name: id, x, y: 5, size: 1, hp: 5, maxHp: 5, v: 3, hid });
+    const see = (w, id) => !!w.document.querySelector('.tok[data-id="' + id + '"]');
+    for (const w of [P, G]) { await recv(w, 'm', Object.assign(clone(w.App.S.meta), { v: (w.App.S.meta.v || 0) + 1, by: 'x', map, grid, fog: { on: 0 } })); await recv(w, 't/thid1', at('thid1', 5, 1)); await recv(w, 't/tvis1', at('tvis1', 6, 0)); }
+    if (see(P, 'thid1') || !see(P, 'tvis1')) return 'gizli işareti uygulanmadı';
+    if (!see(G, 'thid1')) return 'GM gizliyi göremiyor';
+    await recv(P, 'm', Object.assign(clone(P.App.S.meta), { v: P.App.S.meta.v + 1, by: 'x', fog: { on: 1, w: 11, h: 11, d: '' } }));
+    if (see(P, 'tvis1')) return 'sisteki canavar görünüyor';
+    await recv(P, 'm', Object.assign(clone(P.App.S.meta), { v: P.App.S.meta.v + 1, by: 'x', fog: { on: 0 }, curtain: { on: 1, msg: 'Kapı' } }));
+    const cur = P.document.querySelector('.curtain'); if (cur.hidden || !cur.textContent.includes('Kapı')) return 'perde inmedi';
+    await recv(P, 'm', Object.assign(clone(P.App.S.meta), { v: P.App.S.meta.v + 1, by: 'x', curtain: { on: 0 } }));
+    return cur.hidden || 'perde kalkmadı';
+  });
+  await test('Çanta: zırh giyince AC ve görünüş değişir, çıkarınca çantaya döner', async () => {
+    const B = P.App.Bag, c = makeChar(P, 'cbag', { owner: PLAYER.pid, armor: 'none', shield: false, inv: [] });
+    const ac0 = P.R.compute(c).ac, look0 = P.App.fullURL(c); B.put(c, 'plate', 1); B.equip(c, 'plate');
+    if (P.R.compute(c).ac !== 18 || c.inv.length) return 'giyilmedi: AC ' + P.R.compute(c).ac;
+    if (P.App.fullURL(c) === look0) return 'görünüş aynı kaldı';
+    B.unequip(c, 'plate', 'armor');
+    return (P.R.compute(c).ac === ac0 && c.inv.length === 1 && c.inv[0].k === 'plate') || JSON.stringify(c.inv);
+  });
+  await test('Hızlı kur: 12 hazır kahramanın hepsi eksiksiz ve "Hazır" kaydedilir', async () => {
+    const W = P.App.Wizard, q = s => P.document.querySelector('#wizard ' + s);
+    for (const h of P.D.HEROES) {
+      W.start(); q('[data-wz=hero][data-v=' + h.k + ']').click(); await sleep(10); q('[data-wz=save]').click(); await sleep(20); P.App.closeDialog();
+      const c = P.App.Sheet.current(); if (!c || c.name !== h.n) return h.n + ' kaydedilmedi';
+      const m = P.R.missing(c); if (m.length || !c.ready || c.owner !== PLAYER.pid) return h.n + ': ' + (m.join(', ') || 'hazır değil');
+    }
+    return true;
+  });
+  await test('GM zar ister: oyuncuda düğme çıkar, sonuç GM\'e döner', async () => {
+    const c = makeChar(P, 'cask', { owner: PLAYER.pid }); await recv(P, 'c/' + c.id, c); await recv(G, 'c/' + c.id, c);
+    G.App.showTab('init'); G.App.render(); await sleep(50);
+    G.document.querySelector('[data-gmin=who]').value = 'cask'; G.document.querySelector('[data-gmin=who]').dispatchEvent(new G.Event('change', { bubbles: true }));
+    G.document.querySelector('[data-gm=ask]').click(); await sleep(50);
+    const ask = G.Net.sent.filter(x => x[0] === 'e/ask').pop(); if (!ask || ask[1].to.join() !== 'cask') return 'istek gitmedi';
+    if ('dc' in ask[1]) return 'zorluk oyuncuya sızdı';
+    await recv(P, 'e/ask', ask[1]); const b = P.document.querySelector('#asks [data-ask]'); if (!b) return 'oyuncuda düğme yok';
+    b.click(); await sleep(80); const roll = P.Net.sent.filter(x => x[0] === 'e/roll').pop(); if (!roll || roll[1].ask !== ask[1].id) return 'atış isteğe bağlanmadı';
+    await recv(G, 'e/roll', roll[1]); const s = G.App.S.sent.find(x => x.id === ask[1].id);
+    return (s && s.res.cask === roll[1].lines[0].total) || 'sonuç GM\'e yazılmadı';
+  });
+  await test('Eski sürümden gelen karakter ve bozuk eşya anahtarı çökertmez', async () => {
+    const c = makeChar(P, 'cold', { owner: PLAYER.pid, items: '8 Cirit', shield: true }); delete c.inv; delete c.asi;
+    await recv(P, 'c/cold', c); const x = Object.assign(clone(c), { id: 'cold2', inv: [{ k: '__proto__', q: 1 }, { k: 'yok', q: 2, eq: 1 }], weapons: ['constructor'], armor: 'yok' }); await recv(P, 'c/cold2', x);
+    for (const id of ['cold', 'cold2']) for (const sec of ['attack', 'skills', 'bag', 'hp', 'feats', 'about']) { P.App.S.ui.charId = id; P.App.S.ui.sec = sec; P.App.Sheet.render(); if (!P.document.querySelector('#tab-sheet .secbody')) return id + '/' + sec; }
+    return true;
   });
 
   const pass = results.filter(r => r.ok).length;

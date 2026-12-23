@@ -1,47 +1,48 @@
 # Masa — D&D için basit sanal masa
 
 Arkadaşlarınla aynı masada (ya da uzaktan) D&D 5e (2024 kuralları) oynamak için tek sayfalık site.
-Hesap, şifre, kurulum yok. Telefonda ve bilgisayarda çalışır.
+Hesap ve kurulum yok. Oyuncular telefondan, GM bilgisayardan kullansın diye tasarlandı.
 
 **Canlı adres:** https://alperenakturk.github.io/dnd-masa/
 
-## Ne yapar?
+## Oyuncu ne görür?
 
-- **Karakter oluşturma:** sınıf, tür, geçmiş, seviye 1–3. Can, zırh, saldırılar, büyüler ve slotlar otomatik hesaplanır. Her seçeneğin yanında kısa Türkçe açıklama var.
-- **Hazır haritalar (24 tane):** elle çizilmiş göllü bir mağara, ayrıca site kendi çizdiği 23 harita: zindan, mağara, orman, bataklık, taverna, köy, mezarlık, kale, gemi, nehir, tapınak, kamp… Site kendisi çizer, kareler otomatik oturur. Beğenmezsen "Başka çeşit" ile aynı türden yenisini çizdirirsin.
-- **Hazır canavarlar (70 yaratık, SRD):** resimli; can, AC, saldırılar ve özellikler hazır. GM kaç tane istediğini seçip haritaya ekler; token panelinden saldırıları tek dokunuşla atar.
-- **Müzik ve ortam sesi (yalnızca GM):** 16 sahne (taverna, savaş, büyük düşman, korku, yağmur…), her birinde 4 parça. YouTube oynatıcısında döngüde çalar; oyunculara bir şey gitmez. GM kendi YouTube linklerini de ekleyebilir.
-- **Ortak harita:** GM harita yükler, herkes aynı anda görür. Kareler aç/kapa, kare boyu ve kaydırma ayarı. Tokenları sürükle. Çift dokunma = herkese işaret (ping).
-- **Avatar:** fotoğraf yükle ya da basit çizim avatar oluştur (tür seçimine uygun: elf kulağı, tiefling boynuzu, ork dişi…).
-- **Zar:** d4–d100, avantaj/dezavantaj, herkesin gördüğü atış geçmişi. GM gizli atabilir.
-- **Tek dokunuşla saldırı ve büyü:** kağıtta silaha/büyüye dokun; isabet + hasar atılır, kısa görsel efekt gösterilir, büyü slotu düşer.
-- **Savaş sırası (inisiyatif), can takibi, durumlar (zehirli, yerde…), dinlenme.**
-- **Yedek:** GM her şeyi tek JSON dosyası olarak indirir, sonra geri yükler. Ayrıca her şey tarayıcıda otomatik kaydedilir.
+- **Giriş:** linki açar, adını yazar, girer. Herkes otomatik olarak oyuncudur.
+- **Hızlı karakter:** 12 hazır kahramandan birini seçip adını ve görünüşünü değiştirir. İsteyen "Kendim kur" ile adım adım gider: sınıf, ırk, geçmiş, yetenek, beceri, büyü, ekipman, görünüş, isim. Her adımda açıklama ve önerilen seçenek vardır; "Kalanı doldur" gerisini tamamlar.
+- **Harita hep ekranda:** kenardaki kısa yollardan Zar, Saldır, Büyü, Beceri, Çanta ve Can açılır. Gerisi Menü'de.
+- **Avatar:** boy, vücut, yüz, saç, kıyafet, pelerin. Zırh, kalkan ve silah değişince resim de değişir. Fotoğraf da yüklenebilir.
+- **Çanta:** 364 eşya. Tak, çıkar, kullan, arkadaşına ver.
+- **Rehber:** kurallar (112 kısa yazı), eşyalar, büyüler (340 tane, 0-9. seviye), ırklar, sınıflar, durumlar. Hepsi aranır. Eşyalarda ne işe yaradığı, neye benzediği ve karakterinin üstünde nasıl durduğu yazar.
+
+## GM ne görür?
+
+- **Oyun:** grubun canı, kim hazır, kimin neyi eksik, savaş sırası, oyunculardan zar isteme (zorluğu yalnızca GM görür).
+- **Sahne:** 63 hazır harita, kendi haritanı yükleme, savaş sisi, perde, kayıtlı sahneler, müzik.
+- **Canavar:** 70 hazır yaratık; gizli olarak da konabilir.
+- **Karakter, Zar, Rehber.**
+- **Ayarlar:** davet linki ve karekod, GM şifresi, başlangıç seviyesi (1-5), oyuncular neyi görsün ve ne yapabilsin, yedek.
 
 ## Oyun günü nasıl kullanılır?
 
-**GM (oyunu yöneten):**
-1. Bilgisayarda https://alperenakturk.github.io/dnd-masa/ adresini aç, **Yeni masa kur**'a bas, adını yaz, **GM'im**'e bas.
-2. Sağdaki **Masa** sekmesinde davet linki ve karekod var. Linki gruba at ya da oyuncular karekodu telefonla okutsun.
-3. Aynı sekmede **Hazır haritalar**'dan birine dokun, **Haritaya koy**. Kendi haritanı yüklersen kare boyunu haritadaki karelere göre ayarla.
-4. **Hazır canavarlar**'dan canavar seç, kaç tane istediğini yaz, **Haritaya ekle**. Listede yoksa **Kendi canavarını yaz** ile isim, can, AC ve saldırı gir.
-5. Ortam için **Müzik ve ortam sesi**'nden bir sahne ve parça seç. Ses senin cihazından çıkar; masada hoparlöre bağla.
-6. Savaş başlayınca **Sıra** sekmesinde **Haritadakiler için at**, sonra her tur **Sıradaki**.
-7. Oyun bitince **Masa** sekmesinde **Yedeği indir**. Sonraki oyunda **Yedeği geri yükle**.
+**GM:**
+1. Siteyi bilgisayarda aç, **Yeni masa kur**'a bas. Adını, masanın adını ve bir GM şifresi yaz.
+2. **Ayarlar** sekmesindeki linki gruba at ya da karekodu okut.
+3. **Sahne**'den harita seç. İstersen savaş sisini aç, hazırladıklarını sahne olarak kaydet.
+4. **Canavar**'dan düşman ekle.
+5. **Oyun**'da herkes "Hazır" olunca başla. Savaşta **Herkesten inisiyatif iste**, **Canavarlar için at**, sonra her tur **Sıradaki**.
+6. Bitince **Ayarlar**'dan yedeği indir.
 
-**Oyuncu:**
-1. Linki aç, adını yaz, **Oyuncuyum**'a bas.
-2. Karakter sihirbazında sınıf, tür, geçmiş, yetenekler ve görünüşü seç, **Kaydet**.
-3. **Haritada göster** ile tokenını koy, parmağınla sürükle.
-4. Kağıtta silaha ya da büyüye dokun: zar otomatik atılır, herkes görür.
+Başka bir cihazdan GM olarak girmek için giriş sayfasının altındaki küçük **GM girişi** yazısına bas ve şifreyi yaz.
 
-İpuçları: Sayfayı yenilemek ya da telefonu kilitlemek sorun değil; geri gelince kaldığın yerden devam eder. Aynı adla başka cihazdan girersen karakterin seni bulur. Bağlantı sorunu olursa GM **Masa** sekmesinden **Diğer sunucuya geç**'e basar ve yeni linki gönderir.
+**Oyuncu:** linki aç, adını yaz, bir kahraman seç, kaydet. Karakterin haritaya kendiliğinden konur.
+
+Sayfayı yenilemek ya da telefonu kilitlemek sorun değil. Bağlantı sorunu olursa GM **Ayarlar**'dan diğer sunucuya geçer ve yeni linki gönderir.
 
 ## Nasıl çalışır? (teknik kısa not)
 
 - Statik site (HTML/CSS/JS), GitHub Pages'te yayında. Derleme yok.
 - Gerçek zamanlı eşitleme için ücretsiz, herkese açık bir MQTT sunucusu (HiveMQ, yedek: EMQX) kullanılır. Her parça (harita, token, karakter) sunucuda "son hal" olarak saklanır; yeni giren hemen görür. GM'in tarayıcısı ayrıca her şeyin yedeğini tutar ve eksik olanı yeniden yollar.
-- Masa kodu linkin `#` kısmındadır (ör. `#ejder-ab12c`). Kodu bilen herkes masaya girebilir; site kişisel veri tutmaz.
+- Masa kodu linkin `#` kısmındadır (ör. `#ejder-ab12c`). Kodu bilen herkes masaya girebilir. GM şifresi yanlışlıkla GM olarak girmeyi önleyen basit bir kilittir, gerçek bir güvenlik duvarı değildir: gizli canavarlar ve sis oyuncunun ekranında çizilmez ama teknik bilgisi olan biri veriyi görebilir. Şifrenin kendisi saklanmaz, yalnızca özeti saklanır. Site hesap açmaz ve kişisel veri istemez.
 - Kütüphaneler `vendor/` içinde: [MQTT.js](https://github.com/mqttjs/MQTT.js) (MIT), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT). Yazı tipleri: Alegreya ve Alegreya Sans (SIL Open Font License).
 
 ## Lisans ve atıf
@@ -50,9 +51,9 @@ This work includes material from the System Reference Document 5.2 ("SRD 5.2") b
 
 Hazır canavarların değerleri SRD 5.1 ve SRD 5.2'den alındı (ikisi de Creative Commons Attribution 4.0).
 
-Canavar resimleri [game-icons.net](https://game-icons.net) ikonlarıdır (Lorc, Delapouite, Caro Asercion, Carl Olsen, Cathelineau, DarkZaitzev), Creative Commons Attribution 3.0 lisansıyla.
+Canavar, eşya ve arayüz simgeleri [game-icons.net](https://game-icons.net) ikonlarıdır (Carl Olsen, Caro Asercion, Cathelineau, DarkZaitzev, Delapouite, Faithtoken, Lorc, Lucas, Sbed, SeregaCthtuf, Skoll, Willdabeast, Zajkonur), Creative Commons Attribution 3.0 lisansıyla.
 
-Müzik listesindeki videolar sahiplerinin YouTube kanallarındadır (Michael Ghelfi Studios, Bardify, Sword Coast Soundscapes, Francis Bonin); site yalnızca YouTube'un kendi oynatıcısını gösterir, ses indirmez ya da kopyalamaz. Hazır haritaların 23'ü sitenin kendi kodu tarafından çizilir. "Göllü mağara" haritası Ferrin'in [Cavern Battlemap](https://opengameart.org/content/cavern-battlemap) çizimidir (OpenGameArt, CC0, yani herkese tamamen açık); sitede küçültülmüş JPEG olarak durur.
+Müzik listesindeki videolar sahiplerinin YouTube kanallarındadır (Michael Ghelfi Studios, Bardify, Sword Coast Soundscapes, Francis Bonin); site yalnızca YouTube'un kendi oynatıcısını gösterir, ses indirmez ya da kopyalamaz. Hazır haritaların 62'si sitenin kendi kodu tarafından çizilir. "Göllü mağara" haritası Ferrin'in [Cavern Battlemap](https://opengameart.org/content/cavern-battlemap) çizimidir (OpenGameArt, CC0, yani herkese tamamen açık); sitede küçültülmüş JPEG olarak durur.
 
 Kural açıklamaları SRD 5.2'den kısaltılıp kendi cümlelerimizle Türkçeleştirildi. Bu site resmî bir Wizards of the Coast ürünü değildir.
 
